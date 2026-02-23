@@ -1,0 +1,29 @@
+project:
+  name: "tfg_forecasting_pipeline"
+  seed: 42
+  device: cpu
+
+data:
+  provider: "yfinance"
+  start: "2015-01-01"
+  end: "2025-12-31"
+  tickers: ["AAPL", "MSFT", "AMZN", "TSLA", "JPM", "^GSPC"]
+  price_field: "Adj Close"
+
+features:
+  window_size: 30
+  horizon: 1
+
+split:
+  train_ratio: 0.70
+  val_ratio: 0.15
+  test_ratio: 0.15
+
+metrics: ["rmse", "mae", "mape"]
+
+paths:
+  data_raw: "data/raw"
+  data_processed: "data/processed"
+  outputs_metrics: "outputs/metrics"
+  outputs_predictions: "outputs/predictions"
+  models: "models"
