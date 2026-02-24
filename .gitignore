@@ -10,9 +10,14 @@ __pycache__/
 
 logs/
 runs/
-outputs/
-data/
-models/
+
+data/raw/*
+data/processed/*
+outputs/*
+models/*
 
 !data/.gitkeep
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+!outputs/.gitkeep
 !models/.gitkeep
