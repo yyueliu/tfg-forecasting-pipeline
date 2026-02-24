@@ -26,4 +26,5 @@ paths:
   data_processed: "data/processed"
   outputs_metrics: "outputs/metrics"
   outputs_predictions: "outputs/predictions"
+  outputs_reports: "outputs/reports"
   models: "models"
