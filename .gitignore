@@ -21,3 +21,5 @@ models/*
 !data/processed/.gitkeep
 !outputs/.gitkeep
 !models/.gitkeep
+!tests/.gitkeep
+!scripts/.gitkeep
