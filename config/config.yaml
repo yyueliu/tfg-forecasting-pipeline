@@ -1,25 +1,35 @@
+# config/config.yaml
+# Central configuration file for the forecasting pipeline
+
 project:
-  name: "tfg_forecasting_pipeline"
-  seed: 42
-  device: cpu
+  name: "tfg_forecasting_pipeline"      # Project identifier
+  seed: 42                              # Global random seed
+  device: cpu                           # Execution device
 
 data:
-  provider: "yfinance"
-  start: "2015-01-01"
-  end: "2025-12-31"
-  tickers: ["AAPL", "MSFT", "AMZN", "TSLA", "JPM", "^GSPC"]
-  price_field: "Adj Close"
+  provider: "yfinance"                  # Data source
+  start: "2015-01-09"                   # Inclusive start date 
+  end: "2025-01-10"                     # Inclusive end date
+  tickers: ["AAPL", "MSFT", "AMZN", "TSLA", "JPM", "^GSPC"]  # Assets to download
+  price_field: "Adj Close"              # Target field used for forecasting
 
 features:
-  window_size: 30
-  horizon: 1
+  window_size: 30                       # Lookback window length
+  horizon: 1                            # Forecast horizon
+
+preprocessing:
+  scale: false                          # Whether to scale features
+  scaler: "standard"                    # Scaling method if enabled
+
+target:
+  type: "price"                         # Target type
 
 split:
-  train_ratio: 0.70
-  val_ratio: 0.15
-  test_ratio: 0.15
+  train_ratio: 0.70                     # Training fraction
+  val_ratio: 0.15                       # Validation fraction
+  test_ratio: 0.15                      # Test fraction
 
-metrics: ["rmse", "mae", "mape"]
+metrics: ["rmse", "mae", "mape"]        # Evaluation metrics
 
 paths:
   data_raw: "data/raw"

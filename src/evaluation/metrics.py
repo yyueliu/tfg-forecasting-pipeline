@@ -1,0 +1,29 @@
+import numpy as np
+
+def rmse(y_true, y_pred):
+    """
+    Root Mean Squared Error (RMSE)
+    Penalizes large errors more strongly due to squared term
+    """
+    y_true = np.asarray(y_true)
+    y_pred = np.asarray(y_pred)
+    return float(np.sqrt(np.mean((y_true - y_pred) ** 2)))
+
+def mae(y_true, y_pred):
+    """
+    Mean Absolute Error (MAE)
+    Measures the average absolute difference between predictions and true values
+    """
+    y_true = np.asarray(y_true)
+    y_pred = np.asarray(y_pred)
+    return float(np.mean(np.abs(y_true - y_pred)))
+
+def mape(y_true, y_pred, eps=1e-8):
+    """
+    Mean Absolute Percentage Error (MAPE)
+    Uses a small epsilon to avoid division to zero
+    """
+    y_true = np.asarray(y_true)
+    y_pred = np.asarray(y_pred)
+    denom = np.maximum(np.abs(y_true), eps)
+    return float(np.mean(np.abs((y_true - y_pred) / denom)) * 100.0)
