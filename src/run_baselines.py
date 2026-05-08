@@ -8,6 +8,8 @@ from functools import partial
 from src.models.naive import NaiveDriftZero
 from src.models.linear_regression import LinearRegressionModel
 from src.models.xgboost import XGBoost
+from src.models.lstm import LSTMModel
+from src.models.gru import GRUModel
 from src.evaluation.metrics import METRIC_REGISTRY
 from src.utils.config import load_config
 from src.utils.reproducibility import set_global_seed
@@ -66,12 +68,16 @@ def main():
     os.makedirs(out_preds, exist_ok=True)
 
     xgb_hparams = cfg["xgboost"]
+    lstm_hparams = cfg["lstm"]
+    gru_hparams = cfg["gru"]
     
     # Store model classes so a fresh instance is created for each run
     model_classes = {
         "naive_zero": NaiveDriftZero,
         "linear_regression": LinearRegressionModel,
         "xgboost": partial(XGBoost, seed=seed, **xgb_hparams),
+        "lstm": partial(LSTMModel, seed=seed, **lstm_hparams),
+        "gru": partial(GRUModel, seed=seed, **gru_hparams),
     }
 
     # Store all results in structured form for the JSON report
@@ -105,7 +111,7 @@ def main():
             # Train the model and generate predictions on the test set
             model.fit(X_train, y_train, X_val, y_val)
 
-            ext = "json" if name == "naive_zero" else "joblib"
+            ext = {"naive_zero": "json", "lstm": "pt", "gru": "pt"}.get(name, "joblib")
             model_path = os.path.join(models_dir, ticker_key, f"{name}.{ext}")
             model.save(model_path)
 
