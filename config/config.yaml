@@ -22,7 +22,7 @@ preprocessing:
   scaler: "standard"                    # Scaling method if enabled
 
 target:
-  type: "price"                         # Target type
+  type: "diff"                         # Only supported target type
 
 split:
   train_ratio: 0.70                     # Training fraction
@@ -37,4 +37,13 @@ paths:
   outputs_metrics: "outputs/metrics"
   outputs_predictions: "outputs/predictions"
   outputs_reports: "outputs/reports"
+  outputs_visualizations: "outputs/visualizations"
   models: "models"
+
+xgboost:
+  n_estimators: 1000                    # Cealing. Early stopping decides actual rounds
+  max_depth: 4                          # Shallow trees generalize better on noisy data
+  learning_rate: 0.05                   # Slow shrinkage pais well with high n_estimators
+  subsample: 0.8                        # Row sampling per tree for variance reduction
+  colsample_bytree: 0.8                 # Feature sampling per tree for diversity
+  early_stopping_rounds: 50             # Stop if val RMSE doesn't improve for 50 rounds

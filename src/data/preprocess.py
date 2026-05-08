@@ -1,35 +1,24 @@
 import os
 import json
-import yaml
+import pandas as pd
 import numpy as np
+import joblib
 from datetime import datetime
 
 from src.data.load import load_ticker_csv
 from src.features.windowing import make_windows
+from src.utils.config import load_config
+from src.utils.reproducibility import set_global_seed
+from sklearn.preprocessing import StandardScaler, MinMaxScaler
 
-def load_config(path: str):
-    """
-    Load the YAML configuration file
-    """
-    with open(path, "r") as f:
-        return yaml.safe_load(f)
-    
-def temporal_split(X, y, train_ratio: float, val_ratio: float):
-    """
-    Split the dataset into train, validation and test sets while preserving time order
-    """
-    n = len(X)
-    n_train = int(n * train_ratio)
-    n_val = int(n * val_ratio)
-
-    X_train, y_train = X[:n_train], y[:n_train]
-    X_val, y_val = X[n_train:n_train + n_val], y[n_train:n_train + n_val]
-    X_test, y_test = X[n_train + n_val:], y[n_train + n_val:]
-
-    return (X_train, y_train), (X_val, y_val), (X_test, y_test)
+SCALER_MAP = {
+    "standard": StandardScaler,
+    "minmax": MinMaxScaler,
+}
 
 def main():
     cfg = load_config("config/config.yaml")
+    set_global_seed(cfg["project"]["seed"])
 
     raw_dir = cfg["paths"]["data_raw"]
     processed_dir = cfg["paths"]["data_processed"]
@@ -40,6 +29,16 @@ def main():
 
     window_size = cfg["features"]["window_size"]
     horizon = cfg["features"]["horizon"]
+
+    target_type = cfg["target"]["type"]
+    assert target_type == "diff", (
+        f"target.type='{target_type}' is not supported. Only 'diff' is supported."
+    )
+    assert horizon == 1, (
+        "horizon > 1 is not supported with target.type='diff.' "
+        "Reconstruction requires cumulative differences for multi-step. "
+        "Set horizon to 1."
+    )
 
     train_ratio = cfg["split"]["train_ratio"]
     val_ratio = cfg["split"]["val_ratio"]
@@ -74,17 +73,47 @@ def main():
         
         # Extract the selected price series
         series = df[field].reset_index(drop=True)
+        price_values = series.to_numpy(dtype=float)
+
+        # window over daily differences, not raw prices
+        window_input = pd.Series(np.diff(price_values))
 
         # Create input-output windows for forecasting
-        X, y = make_windows(series, window_size=window_size, horizon=horizon)
+        X, y = make_windows(window_input, window_size=window_size, horizon=horizon)
+        n = len(X)
 
-        # Split the windows into train, validation and test sets
-        (X_train, y_train), (X_val, y_val), (X_test, y_test) = temporal_split(
-            X, y, train_ratio=train_ratio, val_ratio=val_ratio
-        )
+        n_train = int(n * train_ratio)
+        n_val = int(n * val_ratio)
+
+        X_train = X[:n_train]
+        y_train = y[:n_train]
+        X_val = X[n_train:n_train + n_val]
+        y_val = y[n_train:n_train + n_val]
+        X_test = X[n_train + n_val:]
+        y_test = y[n_train + n_val:]
+
+        # anchor[k] is the last price in the k-th input window
+        anchor = price_values[window_size : window_size + n]
+        P_anchor_train = anchor[:n_train]
+        P_anchor_val = anchor[n_train:n_train + n_val]
+        P_anchor_test = anchor[n_train + n_val:]
+        y_test_price = P_anchor_test + y_test
+
 
         out_dir = os.path.join(processed_dir, t.replace("^", ""))
         os.makedirs(out_dir, exist_ok=True)
+
+        scale = cfg["preprocessing"]["scale"]
+        if scale:
+            scaler_name = cfg["preprocessing"]["scaler"]
+            if scaler_name not in SCALER_MAP:
+                raise ValueError(f"Unknown scaler '{scaler_name}'. Choose from: {list(SCALER_MAP)}")
+            scaler = SCALER_MAP[scaler_name]()
+            X_train = scaler.fit_transform(X_train)
+            X_val = scaler.transform(X_val)
+            X_test = scaler.transform(X_test)
+            scaler_path = os.path.join(out_dir, "scaler.joblib")
+            joblib.dump(scaler, scaler_path)
 
         # Save processed arrays
         np.save(os.path.join(out_dir, "X_train.npy"), X_train)
@@ -93,6 +122,11 @@ def main():
         np.save(os.path.join(out_dir, "y_val.npy"), y_val)
         np.save(os.path.join(out_dir, "X_test.npy"), X_test)
         np.save(os.path.join(out_dir, "y_test.npy"), y_test)
+
+        np.save(os.path.join(out_dir, "P_anchor_train.npy"), P_anchor_train)
+        np.save(os.path.join(out_dir, "P_anchor_val.npy"), P_anchor_val)
+        np.save(os.path.join(out_dir, "P_anchor_test.npy"), P_anchor_test)
+        np.save(os.path.join(out_dir, "y_test_price.npy"), y_test_price)
 
         # Save metadata for reproducibility
         meta = {
@@ -106,6 +140,11 @@ def main():
             "n_train": int(len(X_train)),
             "n_val": int(len(X_val)),
             "n_test": int(len(X_test)),
+            "scaled": scale,
+            "scaler": cfg["preprocessing"]["scaler"] if scale else None,
+            "target_type": "diff",
+            "target_transform": "first_differences",
+            "target_reconstruct": "P_anchor + y_diff",
             "created_at": datetime.now().isoformat(timespec="seconds"),
         }
 

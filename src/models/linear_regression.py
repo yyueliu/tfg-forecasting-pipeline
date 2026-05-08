@@ -1,4 +1,6 @@
+import os
 import numpy as np
+import joblib
 from sklearn.linear_model import LinearRegression
 from src.models.base import BaseModel
 
@@ -11,7 +13,7 @@ class LinearRegressionModel(BaseModel):
         # Initialize sklearn LinearRegression with optional parameters
         self.model = LinearRegression(**kwargs)
 
-    def fit(self, X, y):
+    def fit(self, X, y, X_val=None, y_val=None):
         # Train the regression model
         self.model.fit(X, y)
         return self
@@ -22,3 +24,12 @@ class LinearRegressionModel(BaseModel):
         # Predict the target values
         return self.model.predict(X)
     
+    def save(self, path: str):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        joblib.dump(self.model, path)
+
+    @classmethod
+    def load(cls, path: str):
+        instance = cls()
+        instance.model = joblib.load(path)
+        return instance  

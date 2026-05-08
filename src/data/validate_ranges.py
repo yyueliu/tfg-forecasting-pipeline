@@ -1,14 +1,7 @@
 import os
-import yaml
 import pandas as pd
 from datetime import datetime
-
-def load_config(path: str):
-    """
-    Load the YAML configuration file
-    """
-    with open(path, "r") as f:
-        return yaml.safe_load(f)
+from src.utils.config import load_config
     
 def read_ranges(raw_path: str, tickers: list[str]) -> dict:
     """

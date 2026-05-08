@@ -1,24 +1,20 @@
 import os
 import json
-import yaml
 import numpy as np
 import pandas as pd
 from datetime import datetime
+from functools import partial
 
-from src.models.naive import NaiveLastValue
+from src.models.naive import NaiveDriftZero
 from src.models.linear_regression import LinearRegressionModel
-from src.evaluation.metrics import rmse, mae, mape
-
-def load_config(path="config/config.yaml"):
-    """
-    Load the YAML configuration file
-    """
-    with open(path, "r") as f:
-        return yaml.safe_load(f)
+from src.models.xgboost import XGBoost
+from src.evaluation.metrics import METRIC_REGISTRY
+from src.utils.config import load_config
+from src.utils.reproducibility import set_global_seed
     
 def load_processed(processed_dir, ticker):
     """
-    Load the processed train, validation and test splits for one ticker
+    Load train/val/test splits and diff-mode anchor arrays.
     """
     tdir = os.path.join(processed_dir, ticker.replace("^", ""))
     
@@ -28,17 +24,18 @@ def load_processed(processed_dir, ticker):
     y_val = np.load(os.path.join(tdir, "y_val.npy"))
     X_test = np.load(os.path.join(tdir, "X_test.npy"))
     y_test = np.load(os.path.join(tdir, "y_test.npy"))
+    P_anchor_test = np.load(os.path.join(tdir, "P_anchor_test.npy")) 
+    y_test_price = np.load(os.path.join(tdir, "y_test_price.npy")) 
     
-    return (X_train, y_train), (X_val, y_val), (X_test, y_test)
+    return (X_train, y_train), (X_val, y_val), (X_test, y_test), P_anchor_test, y_test_price
 
-def evaluate(y_true, y_pred):
+def evaluate(y_true, y_pred, metric_names: list) -> dict:
     """
     Compute the evaluation metrics for a set of predictions
     """
     return {
-        "rmse": rmse(y_true, y_pred), 
-        "mae": mae(y_true, y_pred), 
-        "mape": mape(y_true, y_pred),
+        name: METRIC_REGISTRY[name](y_true, y_pred)
+        for name in metric_names
     } 
 
 def main():
@@ -46,20 +43,35 @@ def main():
     run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
 
     cfg = load_config()
-    tickers = cfg["data"]["tickers"]
+    assert cfg["target"]["type"] == "diff", (
+        f"target.type='{cfg['target']['type']}' is not supported. Only 'diff' is supported."
+    )
+    metric_names = cfg["metrics"]
 
+    seed = cfg["project"]["seed"]
+    set_global_seed(seed)
+
+    unknown = [m for m in metric_names if m not in METRIC_REGISTRY]
+    if unknown:
+        raise ValueError(f"Unknown metrics in config: {unknown}")
+    
+    tickers = cfg["data"]["tickers"]
     processed_dir = cfg["paths"]["data_processed"]
     out_metrics = cfg["paths"]["outputs_metrics"]
     out_preds = cfg["paths"]["outputs_predictions"]
+    models_dir = cfg["paths"]["models"]
     
     # Create output directories if they don't exist
     os.makedirs(out_metrics, exist_ok=True)
     os.makedirs(out_preds, exist_ok=True)
+
+    xgb_hparams = cfg["xgboost"]
     
     # Store model classes so a fresh instance is created for each run
     model_classes = {
-        "naive_last": NaiveLastValue,
+        "naive_zero": NaiveDriftZero,
         "linear_regression": LinearRegressionModel,
+        "xgboost": partial(XGBoost, seed=seed, **xgb_hparams),
     }
 
     # Store all results in structured form for the JSON report
@@ -74,17 +86,16 @@ def main():
 
     for ticker in tickers:
         # Load train and test data for the current ticker
-        (X_train, y_train), (_, _), (X_test, y_test) = load_processed(processed_dir, ticker)
+        (X_train, y_train), (X_val, y_val), (X_test, y_test), P_anchor_test, y_test_price = load_processed(processed_dir, ticker)
         
         ticker_key = ticker.replace("^", "")
         
-        # Save the test targets so predictions can be compared later
-        y_test_path = os.path.join(out_preds, f"{ticker_key}_y_test_{run_id}.npy")
-        np.save(y_test_path, y_test)
+        # Save ground truth in diff space and price space
+        np.save(os.path.join(out_preds, f"{ticker_key}_y_test_diff_{run_id}.npy"), y_test)
+        np.save(os.path.join(out_preds, f"{ticker_key}_y_test_price_{run_id}.npy"), y_test_price)
 
         ticker_result = {
             "ticker": ticker,
-            "y_test_path": y_test_path,
             "models": {},
         }
 
@@ -92,28 +103,32 @@ def main():
             model = model_class()
             
             # Train the model and generate predictions on the test set
-            model.fit(X_train, y_train)
-            y_pred = model.predict(X_test)
+            model.fit(X_train, y_train, X_val, y_val)
 
-            # Save predictions for later analysis or plotting
-            pred_path = os.path.join(out_preds, f"{ticker_key}_{name}_y_pred_{run_id}.npy")
-            np.save(pred_path, y_pred)
+            ext = "json" if name == "naive_zero" else "joblib"
+            model_path = os.path.join(models_dir, ticker_key, f"{name}.{ext}")
+            model.save(model_path)
 
-            # Compute evaluation metrics
-            metrics_dict = evaluate(y_test, y_pred)
-            metrics_dict["y_pred_path"] = pred_path
+            y_pred_diff = model.predict(X_test)
+
+            # Save predictions in diff space
+            pred_diff_path = os.path.join(out_preds, f"{ticker_key}_{name}_y_pred_diff_{run_id}.npy")
+            np.save(pred_diff_path, y_pred_diff)
+
+            # Reconstruct price and evaluate in price space
+            y_pred_price = P_anchor_test + y_pred_diff
+            pred_price_path = os.path.join(out_preds, f"{ticker_key}_{name}_y_pred_price_{run_id}.npy")
+            np.save(pred_price_path, y_pred_price)
+            metrics_dict = evaluate(y_test_price, y_pred_price, metric_names)
+            metrics_dict["y_pred_diff_path"] = pred_diff_path
+            metrics_dict["y_pred_price_path"] = pred_price_path
 
             ticker_result["models"][name] = metrics_dict
 
             # Add one summary row for the CSV report
-            rows.append({
-                "run_id": run_id,
-                "ticker": ticker, 
-                "model": name,
-                "rmse": metrics_dict["rmse"],
-                "mae": metrics_dict["mae"],
-                "mape": metrics_dict["mape"],
-            })
+            row = {"run_id": run_id, "ticker": ticker, "model": name}
+            row.update({m: metrics_dict[m] for m in metric_names})
+            rows.append(row)
         
         all_results["tickers"][ticker] = ticker_result
         print(f"Done {ticker}")

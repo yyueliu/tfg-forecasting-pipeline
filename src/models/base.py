@@ -1,5 +1,5 @@
 class BaseModel:
-    def fit(self, X, y):
+    def fit(self, X, y, X_val=None, y_val=None):
         raise NotImplementedError
     
     def predict(self, X):

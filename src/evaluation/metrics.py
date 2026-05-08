@@ -27,3 +27,9 @@ def mape(y_true, y_pred, eps=1e-8):
     y_pred = np.asarray(y_pred)
     denom = np.maximum(np.abs(y_true), eps)
     return float(np.mean(np.abs((y_true - y_pred) / denom)) * 100.0)
+
+METRIC_REGISTRY = {
+    "rmse": rmse,
+    "mae": mae,
+    "mape": mape,
+}
