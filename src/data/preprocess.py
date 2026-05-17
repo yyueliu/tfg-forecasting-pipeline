@@ -34,10 +34,13 @@ def main():
     assert target_type == "diff", (
         f"target.type='{target_type}' is not supported. Only 'diff' is supported."
     )
-    assert horizon == 1, (
-        "horizon > 1 is not supported with target.type='diff.' "
-        "Reconstruction requires cumulative differences for multi-step. "
-        "Set horizon to 1."
+    if horizon != 1:
+        raise ValueError(
+            f"horizon={horizon} is not supported. "
+            "The diff target stores a single price change per sample. "
+            "Reconstruction the absolute price for horizon > 1 requires summing "
+            "intermediate differences, which is not implemented. "
+            "Set features.horizon to 1."
     )
 
     train_ratio = cfg["split"]["train_ratio"]
@@ -62,6 +65,8 @@ def main():
     common_start = max(min_dates)
     common_end = min(max_dates)
 
+    preprocess_id = datetime.now().strftime("%Y%m%d_%H%M%S")
+    
     for t in tickers:
         df = per_ticker_df[t]
 
@@ -131,6 +136,7 @@ def main():
         # Save metadata for reproducibility
         meta = {
             "ticker": t,
+            "preprocess_id": preprocess_id,
             "field": field,
             "window_size": window_size,
             "horizon": horizon,

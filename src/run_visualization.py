@@ -16,18 +16,18 @@ from src.visualization import (
 
 def _latest_metrics_json(metrics_dir):
     """
-    Return path to the most recent baselines_*.json by lexicographic order.
+    Return path to the most recent models_*.json by lexicographic order.
     """
-    candidates = sorted(glob.glob(os.path.join(metrics_dir, "baselines_*.json")))
+    candidates = sorted(glob.glob(os.path.join(metrics_dir, "models_*.json")))
     if not candidates:
-        raise FileNotFoundError(f"No baselines_*.json found in {metrics_dir}")
+        raise FileNotFoundError(f"No models_*.json found in {metrics_dir}")
     return candidates[-1]
 
 def _run_id_from_path(json_path):
     """
-    Extract run_id timestamp from a baselines_{run_id}.json filename.
+    Extract run_id timestamp from a models_{run_id}.json filename.
     """
-    return os.path.basename(json_path).replace("baselines_", "").replace(".json", "")
+    return os.path.basename(json_path).replace("models_", "").replace(".json", "")
 
 def _load_predictions(preds_dir, ticker_key, run_id):
     """

@@ -47,7 +47,7 @@ class XGBoost(BaseModel):
         return self
     
     def predict(self, X):
-        return self.model.predict(np.asarray(X))
+        return self.model.predict(np.asarray(X)).astype(np.float64)
     
     def save(self, path: str):
         os.makedirs(os.path.dirname(path), exist_ok=True)

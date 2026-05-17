@@ -46,6 +46,7 @@ class LSTMModel(BaseModel):
             early_stopping_patience: int = 15,
             log_every: int = 10,
             seed: int = 42,
+            device: str = "cpu",
     ):
         self.hidden_size = hidden_size
         self.num_layers = num_layers
@@ -56,6 +57,7 @@ class LSTMModel(BaseModel):
         self.early_stopping_patience = early_stopping_patience
         self.log_every = log_every
         self.seed = seed
+        self.device = torch.device(device)
         self._net = None
         self._x_scaler = None
         self._y_scaler = None
@@ -79,18 +81,18 @@ class LSTMModel(BaseModel):
             y_val = np.asarray(y_val, dtype=np.float64)
             Xv = torch.tensor(
                 self._x_scaler.transform(X_val), dtype=torch.float32
-            ).unsqueeze(-1)
+            ).unsqueeze(-1).to(self.device)
             yv = torch.tensor(
                 self._y_scaler.transform(y_val.reshape(-1, 1)).ravel(),
                 dtype=torch.float32,
-            )
+            ).to(self.device)
 
-        self._net = _LSTMNet(self.hidden_size, self.num_layers, self.dropout)
+        self._net = _LSTMNet(self.hidden_size, self.num_layers, self.dropout).to(self.device)
         optimizer = torch.optim.Adam(self._net.parameters(), lr=self.learning_rate)
         criterion = nn.MSELoss()
 
-        Xt = torch.tensor(X_s, dtype=torch.float32).unsqueeze(-1)
-        yt = torch.tensor(y_s, dtype=torch.float32)
+        Xt = torch.tensor(X_s, dtype=torch.float32).unsqueeze(-1).to(self.device)
+        yt = torch.tensor(y_s, dtype=torch.float32).to(self.device)
 
         # Fixed generator pins the shuffle order across runs with the same seed
         gen = torch.Generator()
@@ -154,10 +156,10 @@ class LSTMModel(BaseModel):
         X = np.asarray(X, dtype=np.float64)
         Xt = torch.tensor(
             self._x_scaler.transform(X), dtype=torch.float32
-        ).unsqueeze(-1)
+        ).unsqueeze(-1).to(self.device)
         self._net.eval()
         with torch.no_grad():
-            pred_s = self._net(Xt).numpy()
+            pred_s = self._net(Xt).cpu().numpy()
         return(
             self._y_scaler.inverse_transform(pred_s.reshape(-1, 1))
             .ravel()
@@ -178,6 +180,7 @@ class LSTMModel(BaseModel):
                     "early_stopping_patience": self.early_stopping_patience,
                     "log_every": self.log_every,
                     "seed": self.seed,
+                    "device": str(self.device),
                 },
                 "state_dict": self._net.state_dict(),
                 "x_scaler": self._x_scaler,
@@ -192,7 +195,7 @@ class LSTMModel(BaseModel):
         instance = cls(**data["hparams"])
         instance._net = _LSTMNet(
             instance.hidden_size, instance.num_layers, instance.dropout
-        )
+        ).to(instance.device)
         instance._net.load_state_dict(data["state_dict"])
         instance._net.eval()
         instance._x_scaler = data["x_scaler"]

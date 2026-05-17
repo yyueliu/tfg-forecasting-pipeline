@@ -27,9 +27,12 @@ def load_processed(processed_dir, ticker):
     X_test = np.load(os.path.join(tdir, "X_test.npy"))
     y_test = np.load(os.path.join(tdir, "y_test.npy"))
     P_anchor_test = np.load(os.path.join(tdir, "P_anchor_test.npy")) 
-    y_test_price = np.load(os.path.join(tdir, "y_test_price.npy")) 
+    y_test_price = np.load(os.path.join(tdir, "y_test_price.npy"))
+
+    with open(os.path.join(tdir, "metadata.json")) as f:
+        meta = json.load(f)
     
-    return (X_train, y_train), (X_val, y_val), (X_test, y_test), P_anchor_test, y_test_price
+    return (X_train, y_train), (X_val, y_val), (X_test, y_test), P_anchor_test, y_test_price, meta
 
 def evaluate(y_true, y_pred, metric_names: list) -> dict:
     """
@@ -76,8 +79,8 @@ def main():
         "naive_zero": NaiveDriftZero,
         "linear_regression": LinearRegressionModel,
         "xgboost": partial(XGBoost, seed=seed, **xgb_hparams),
-        "lstm": partial(LSTMModel, seed=seed, **lstm_hparams),
-        "gru": partial(GRUModel, seed=seed, **gru_hparams),
+        "lstm": partial(LSTMModel, seed=seed, device=cfg["project"]["device"], **lstm_hparams),
+        "gru": partial(GRUModel, seed=seed, device=cfg["project"]["device"], **gru_hparams),
     }
 
     # Store all results in structured form for the JSON report
@@ -92,7 +95,7 @@ def main():
 
     for ticker in tickers:
         # Load train and test data for the current ticker
-        (X_train, y_train), (X_val, y_val), (X_test, y_test), P_anchor_test, y_test_price = load_processed(processed_dir, ticker)
+        (X_train, y_train), (X_val, y_val), (X_test, y_test), P_anchor_test, y_test_price, meta = load_processed(processed_dir, ticker)
         
         ticker_key = ticker.replace("^", "")
         
@@ -102,6 +105,7 @@ def main():
 
         ticker_result = {
             "ticker": ticker,
+            "preprocess_id": meta.get("preprocess_id"),
             "models": {},
         }
 
@@ -140,13 +144,13 @@ def main():
         print(f"Done {ticker}")
 
     # Save detailed results in JSON format
-    json_path = os.path.join(out_metrics, f"baselines_{run_id}.json")
+    json_path = os.path.join(out_metrics, f"models_{run_id}.json")
     with open(json_path, "w") as f:
         json.dump(all_results, f, indent=2)
 
     # Save tabular summary in CSV format
     df = pd.DataFrame(rows).sort_values(["ticker", "model"])
-    csv_path = os.path.join(out_metrics, f"baselines_{run_id}.csv")
+    csv_path = os.path.join(out_metrics, f"models_{run_id}.csv")
     df.to_csv(csv_path, index=False)
 
     print("Saved JSON:", json_path)

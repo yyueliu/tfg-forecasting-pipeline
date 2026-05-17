@@ -7,7 +7,7 @@ project:
   device: cpu                           # Execution device
 
 data:
-  provider: "yfinance"                  # Data source
+  provider: "yfinance"                  # Data source. Informational only, download.py uses yfinance directly
   start: "2015-01-09"                   # Inclusive start date 
   end: "2025-01-10"                     # Inclusive end date
   tickers: ["AAPL", "MSFT", "AMZN", "TSLA", "JPM", "^GSPC"]  # Assets to download
