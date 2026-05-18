@@ -197,9 +197,10 @@ def build_metrics_table(metrics_dict):
                 "RMSE": m.get("rmse", float("nan")),
                 "MAE": m.get("mae", float("nan")),
                 "MAPE": m.get("mape", float("nan")),
+                "DA": m.get("directional_accuracy", float("nan")),
             })
     
-    header_vals = ["Ticker", "Model", "RMSE", "MAE", "MAPE"]
+    header_vals = ["Ticker", "Model", "RMSE", "MAE", "MAPE", "DA (%)"]
     n_cols = len(header_vals)
     row_colors = ["#f2f2f2" if i % 2 == 0 else "white" for i in range(len(rows))]
 
@@ -217,6 +218,7 @@ def build_metrics_table(metrics_dict):
                 [f"{r['RMSE']:.4f}" for r in rows],
                 [f"{r['MAE']:.4f}" for r in rows],
                 [f"{r['MAPE']:.4f}" for r in rows],
+                ["N/A" if r["DA"] != r["DA"] else f"{r['DA']:.1f}" for r in rows]
             ],
             fill_color=[row_colors] * n_cols,
             align="left",

@@ -9,12 +9,7 @@ from src.data.load import load_ticker_csv
 from src.features.windowing import make_windows
 from src.utils.config import load_config
 from src.utils.reproducibility import set_global_seed
-from sklearn.preprocessing import StandardScaler, MinMaxScaler
-
-SCALER_MAP = {
-    "standard": StandardScaler,
-    "minmax": MinMaxScaler,
-}
+from sklearn.preprocessing import StandardScaler
 
 def main():
     cfg = load_config("config/config.yaml")
@@ -108,17 +103,12 @@ def main():
         out_dir = os.path.join(processed_dir, t.replace("^", ""))
         os.makedirs(out_dir, exist_ok=True)
 
-        scale = cfg["preprocessing"]["scale"]
-        if scale:
-            scaler_name = cfg["preprocessing"]["scaler"]
-            if scaler_name not in SCALER_MAP:
-                raise ValueError(f"Unknown scaler '{scaler_name}'. Choose from: {list(SCALER_MAP)}")
-            scaler = SCALER_MAP[scaler_name]()
-            X_train = scaler.fit_transform(X_train)
-            X_val = scaler.transform(X_val)
-            X_test = scaler.transform(X_test)
-            scaler_path = os.path.join(out_dir, "scaler.joblib")
-            joblib.dump(scaler, scaler_path)
+        scaler = StandardScaler()
+        X_train = scaler.fit_transform(X_train)
+        X_val = scaler.transform(X_val)
+        X_test = scaler.transform(X_test)
+        scaler_path = os.path.join(out_dir, "scaler.joblib")
+        joblib.dump(scaler, scaler_path)
 
         # Save processed arrays
         np.save(os.path.join(out_dir, "X_train.npy"), X_train)
@@ -146,8 +136,8 @@ def main():
             "n_train": int(len(X_train)),
             "n_val": int(len(X_val)),
             "n_test": int(len(X_test)),
-            "scaled": scale,
-            "scaler": cfg["preprocessing"]["scaler"] if scale else None,
+            "scaled": True,
+            "scaler": "standard",
             "target_type": "diff",
             "target_transform": "first_differences",
             "target_reconstruct": "P_anchor + y_diff",

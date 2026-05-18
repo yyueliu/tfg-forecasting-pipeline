@@ -59,7 +59,6 @@ class LSTMModel(BaseModel):
         self.seed = seed
         self.device = torch.device(device)
         self._net = None
-        self._x_scaler = None
         self._y_scaler = None
 
     def fit(self, X_train, y_train, X_val=None, y_val=None):
@@ -69,19 +68,16 @@ class LSTMModel(BaseModel):
         X_train = np.asarray(X_train, dtype=np.float64)
         y_train = np.asarray(y_train, dtype=np.float64)
 
-        # Scalers are fit only on training data and applied consistently to val/test
-        self._x_scaler = StandardScaler()
+        # Scaler is fit only on training data and applied consistently to val/test
         self._y_scaler = StandardScaler()
-        X_s = self._x_scaler.fit_transform(X_train)
+        X_s = X_train
         y_s = self._y_scaler.fit_transform(y_train.reshape(-1, 1)).ravel()
 
         has_val = X_val is not None and y_val is not None
         if has_val:
             X_val = np.asarray(X_val, dtype=np.float64)
             y_val = np.asarray(y_val, dtype=np.float64)
-            Xv = torch.tensor(
-                self._x_scaler.transform(X_val), dtype=torch.float32
-            ).unsqueeze(-1).to(self.device)
+            Xv = torch.tensor(X_val, dtype=torch.float32).unsqueeze(-1).to(self.device)
             yv = torch.tensor(
                 self._y_scaler.transform(y_val.reshape(-1, 1)).ravel(),
                 dtype=torch.float32,
@@ -154,9 +150,7 @@ class LSTMModel(BaseModel):
     
     def predict(self, X):
         X = np.asarray(X, dtype=np.float64)
-        Xt = torch.tensor(
-            self._x_scaler.transform(X), dtype=torch.float32
-        ).unsqueeze(-1).to(self.device)
+        Xt = torch.tensor(X, dtype=torch.float32).unsqueeze(-1).to(self.device)
         self._net.eval()
         with torch.no_grad():
             pred_s = self._net(Xt).cpu().numpy()
@@ -183,7 +177,6 @@ class LSTMModel(BaseModel):
                     "device": str(self.device),
                 },
                 "state_dict": self._net.state_dict(),
-                "x_scaler": self._x_scaler,
                 "y_scaler": self._y_scaler,
             },
             path,
@@ -198,6 +191,5 @@ class LSTMModel(BaseModel):
         ).to(instance.device)
         instance._net.load_state_dict(data["state_dict"])
         instance._net.eval()
-        instance._x_scaler = data["x_scaler"]
         instance._y_scaler = data["y_scaler"]
         return instance

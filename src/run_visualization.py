@@ -13,6 +13,7 @@ from src.visualization import (
     build_metrics_table,
     save_figure,
 )
+from src.evaluation.metrics import DIFF_SPACE_METRICS
 
 def _latest_metrics_json(metrics_dir):
     """
@@ -157,10 +158,21 @@ def main():
         print(f"Done {ticker}")
 
     # Per-metric grouped bar charts
-    metric_display = {"rmse": "RMSE", "mae": "MAE", "mape": "MAPE"}
+    metric_display = {
+        "rmse": "RMSE", 
+        "mae": "MAE", 
+        "mape": "MAPE",
+        "directional_accuracy": "Directional_Accuracy",
+        }
     for m in metric_names:
-        fig = plot_metrics_comparison(metrics_for_bar[m], metric_display[m])
-        label = metric_display[m]
+        label = metric_display.get(m, m)
+        bar_data = metrics_for_bar[m]
+        if m in DIFF_SPACE_METRICS:
+            bar_data = {
+                t: {k: v for k, v in models.items() if k != "naive_zero"}
+                for t, models in bar_data.items()
+            }
+        fig = plot_metrics_comparison(bar_data, label)
         html_m = os.path.join(viz_dir, f"metrics_{label}.html")
         png_m = os.path.join(viz_dir, f"metrics_{label}.png")
         save_figure(fig, html_m, png_m)

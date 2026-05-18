@@ -2,7 +2,7 @@
 # Central configuration file for the forecasting pipeline
 
 project:
-  name: "tfg_forecasting_pipeline"      # Project identifier
+  name: "tfg_forecasting_pipeline"      # Informational only
   seed: 42                              # Global random seed
   device: cpu                           # Execution device
 
@@ -15,35 +15,30 @@ data:
 
 features:
   window_size: 30                       # Lookback window length
-  horizon: 1                            # Forecast horizon
-
-preprocessing:
-  scale: false                          # Whether to scale features
-  scaler: "standard"                    # Scaling method if enabled
+  horizon: 1                            # Forecast horizon (fixed at 1 for this study)
 
 target:
-  type: "diff"                         # Only supported target type
+  type: "diff"                          # This study uses first difference targets exclusively
 
 split:
   train_ratio: 0.70                     # Training fraction
   val_ratio: 0.15                       # Validation fraction
   test_ratio: 0.15                      # Test fraction
 
-metrics: ["rmse", "mae", "mape"]        # Evaluation metrics
+metrics: ["rmse", "mae", "mape", "directional_accuracy"]  # Evaluation metrics
 
 paths:
   data_raw: "data/raw"
   data_processed: "data/processed"
   outputs_metrics: "outputs/metrics"
   outputs_predictions: "outputs/predictions"
-  outputs_reports: "outputs/reports"
   outputs_visualizations: "outputs/visualizations"
   models: "models"
 
 xgboost:
-  n_estimators: 1000                    # Cealing. Early stopping decides actual rounds
+  n_estimators: 1000                    # Ceiling. Early stopping decides actual rounds
   max_depth: 4                          # Shallow trees generalize better on noisy data
-  learning_rate: 0.05                   # Slow shrinkage pais well with high n_estimators
+  learning_rate: 0.05                   # Slow shrinkage pairs well with high n_estimators
   subsample: 0.8                        # Row sampling per tree for variance reduction
   colsample_bytree: 0.8                 # Feature sampling per tree for diversity
   early_stopping_rounds: 50             # Stop if val RMSE doesn't improve for 50 rounds
@@ -54,7 +49,7 @@ lstm:
   dropout: 0.0                          # Inter-layer dropout
   learning_rate: 0.001                  # Adam default
   batch_size: 32                        # ~54 gradient steps per epoch with n_train=1740
-  epochs: 60                            # Hard cealing
+  epochs: 60                            # Hard ceiling
   early_stopping_patience: 15           # Halt after 15 epochs without val_loss improvement
   log_every: 10                         # Console progress interval in epochs
 
@@ -64,6 +59,6 @@ gru:
   dropout: 0.0                          # Inter-layer dropout
   learning_rate: 0.001                  # Adam default
   batch_size: 32                        # ~54 gradient steps per epoch with n_train=1740
-  epochs: 60                            # Hard cealing
+  epochs: 60                            # Hard ceiling
   early_stopping_patience: 15           # Halt after 15 epochs without val_loss improvement
   log_every: 10                         # Console progress interval in epochs

@@ -1,222 +1,270 @@
-## Reproducible Benchmarking of ML and DL Models for Financial Time Series Forecasting
+# Reproducible Benchmarking of ML and DL Models for Financial Time Series Forecasting
 
-A reproducible benchmarking pipeline for financial time series forecasting, built as part of a Bachelor's Thesis in Computer Science and Engineering at University of Seville.
-
-The pipeline downloads stock price data, preprocesses it into a supervised learning format, and trains five models all under the same conditions. Every experiment is controlled by a single configuration file and produces timestamped outputs, so results are always traceable and reproducible.
+A pipeline that downloads, preprocesses, trains, evaluates, and visualizes five forecasting models on financial time series under strictly controlled, reproducible conditions.
 
 ---
 
-## Motivation
+## Overview
 
-Comparing forecasting models on financial data is harder than it looks:
+The pipeline covers the full forecasting workflow: raw price data is downloaded from Yahoo Finance, converted into a supervised learning format using sliding windows of first-differenced prices, and fed into five models that are all trained and evaluated under identical conditions. A single configuration file controls every setting (tickers, date range, split ratios, hyperparameters, random seed).
 
-- **Noisy data.** Daily stock prices are dominated by noise. A naive model that simply predicts tomorrow's price as today's price is surprisingly hard to beat, and many published models fail to do so.
-- **Irreproducible results.** Studies often report a single result from one random seed, use different data splits for different models, or leave hyperparameters undocumented, making it hard to verify or extend their findings.
-- **Unfair comparisons.** When models are not evaluated under identical conditions, any observed differences in performance may reflect the setup rather than the model itself.
+The six assets benchmarked are AAPL, MSFT, AMZN, TSLA, JPM, and ^GSPC. All tickers are trimmed to their overlapping date range before any split is made, so every model always sees the same trading days.
 
-This project addresses all three issues. Every model is trained on the same data windows, evaluated on the same held out test set, and run under fixed and documented random seeds. All settings live in one configuration file, and every run produces uniquely named output files so nothing is accidentally overwritten.
+The five models compared are Naive (random-walk baseline), Linear Regression, XGBoost, LSTM, and GRU. The central design goal is fair comparison and full reproducibility: fixed seeds, identical data splits, no data leakage, and pinned dependencies. Every run produces timestamped output files so results are always traceable.
 
 ---
 
 ## Repository Structure
+
 ```
 tfg-forecasting-pipeline/
+├── .python-version                   # Python 3.9 version pin for pyenv
 ├── config/
-│   └── config.yaml               # All settings: tickers, date range, splits, hyperparameters
+│   └── config.yaml                   # Single source of truth for all settings
 ├── data/
-│   ├── raw/                      # Downloaded CSVs, one per ticker (git-ignored)
-│   └── processed/                # Preprocessed NumPy arrays and metadata (git-ignored)
-├── models/                       # Saved model files, one folder per ticker (git-ignored)
+│   ├── raw/                          # Downloaded CSVs, one per ticker (git-ignored)
+│   └── processed/                    # NumPy arrays and metadata.json per ticker (git-ignored)
+├── models/                           # Serialized model artifacts, one folder per ticker (git-ignored)
 ├── outputs/
-│   ├── metrics/                  # JSON and CSV metric reports, one per run (git-ignored)
-│   ├── predictions/              # Prediction arrays in diff and price space (git-ignored)
-│   ├── reports/                  # (reserved)
-│   └── visualizations/           # HTML and PNG plots (git-ignored)
+│   ├── metrics/                      # JSON and CSV metric reports, one file per run (git-ignored)
+│   ├── predictions/                  # Prediction arrays in diff and price space (git-ignored)
+│   └── visualizations/               # HTML and PNG plots (git-ignored)
 ├── src/
 │   ├── data/
-│   │   ├── download.py           # Downloads raw OHLCV data from Yahoo Finance
-│   │   ├── load.py               # Reads raw CSVs into DataFrames
-│   │   └── preprocess.py         # Builds sliding windows; enforces common date range; stamps preprocess_id
+│   │   ├── download.py               # Downloads raw OHLCV data from Yahoo Finance via yfinance
+│   │   ├── load.py                   # Reads raw CSVs into DataFrames
+│   │   └── preprocess.py             # Computes first differences, builds sliding windows, splits, scales
 │   ├── evaluation/
-│   │   └── metrics.py            # RMSE, MAE, MAPE and metric registry
+│   │   └── metrics.py                # RMSE, MAE, MAPE, DA implementations and METRIC_REGISTRY
 │   ├── features/
-│   │   └── windowing.py          # Converts a price series into (X, y) sliding windows
+│   │   └── windowing.py              # Converts a price-diff series into (X, y) sliding windows
 │   ├── models/
-│   │   ├── base.py               # BaseModel interface: fit / predict / save / load
-│   │   ├── naive.py              # NaiveDriftZero, always predicts zero price change
-│   │   ├── linear_regression.py  # OLS linear regression on the lookback window
-│   │   ├── xgboost.py            # XGBoost regressor with early stopping
-│   │   ├── lstm.py               # Single-layer LSTM with internal StandardScaler
-│   │   └── gru.py                # Single-layer GRU with internal StandardScaler
+│   │   ├── base.py                   # BaseModel ABC: fit / predict / save / load
+│   │   ├── naive.py                  # NaiveDriftZero (always predicts zero price change)
+│   │   ├── linear_regression.py      # OLS linear regression on the lookback window
+│   │   ├── xgboost.py                # XGBoost regressor with early stopping
+│   │   ├── lstm.py                   # Single-layer LSTM with internal y-scaler and early stopping
+│   │   └── gru.py                    # Single-layer GRU with internal y-scaler and early stopping
 │   ├── utils/
-│   │   ├── config.py             # Loads config/config.yaml
-│   │   └── reproducibility.py    # set_global_seed(): seeds random, NumPy, PyTorch, cuDNN
+│   │   ├── config.py                 # Loads config/config.yaml
+│   │   └── reproducibility.py        # set_global_seed(): seeds random, NumPy, PyTorch, cuDNN
 │   ├── visualization/
-│   │   └── plots.py              # Plotly figures: predictions, residuals, splits, metrics table
-│   ├── run.py                    # Full pipeline orchestrator: runs preprocess → train → visualize
-│   ├── run_models.py             # Trains all five models and writes metric reports
-│   ├── run_xg_boost_multiseed.py # XGBoost stability study across multiple seeds
-│   └── run_visualization.py      # Generates all plots from the latest metric report
-└── requirements.txt              # Pinned dependencies
+│   │   └── plots.py                  # Plotly figures: predictions, residuals, splits, metrics table
+│   ├── run.py                        # Full pipeline orchestrator: preprocess → train → visualize
+│   ├── run_models.py                 # Trains all five models and writes metric reports
+│   ├── run_multiseed.py              # Multi-seed stability study for XGBoost, LSTM, and GRU
+│   └── run_visualization.py          # Generates all plots from the latest metric report
+├── requirements.txt                  # Pinned dependencies
+└── README.md
 ```
 
 ---
 
-## Models Implemented
+## Requirements
 
-All five models share the same `BaseModel` interface (`fit`, `predict`, `save`, `load`) and are evaluated under identical conditions.
+Python 3.9 is required exactly. The recommended way to manage this is with [pyenv](https://github.com/pyenv/pyenv); the `.python-version` file in the project root will activate the correct version automatically.
 
-| Model | File | Description |
-|---|---|---|
-| `naive_zero` | `src/models/naive.py` | Predicts zero price change at every step (the random-walk baseline) |
-| `linear_regression` | `src/models/linear_regression.py` | OLS regression over the lookback window of price differences |
-| `xgboost` | `src/models/xgboost.py` | Gradient-boosted trees with early stopping on validation RMSE |
-| `lstm` | `src/models/lstm.py` | Single-layer LSTM with internal scaler and early stopping |
-| `gru` | `src/models/gru.py` | Single-layer GRU (same design as LSTM but with fewer parameters) |
-
-> **Note on the target variable.** All models predict the *first difference* of the adjusted closing price (i.e. the price change), not the raw price. Before computing metrics, the pipeline reconstructs the predicted price by adding the predicted change to the last known price.
-
----
-
-## Assets / Datasets 
-
-Data is fetched from Yahoo Finance via `yfinance` at runtime. The tickers, date range, and target field are all configured in [`config/config.yaml`](config/config.yaml):
-
-```yaml
-data:
-  tickers: [...]           # Yahoo Finance ticker symbols
-  start: "YYYY-MM-DD"      # Inclusive start date
-  end:   "YYYY-MM-DD"      # Inclusive end date
-  price_field: "Adj Close"
-```
-
-A few things worth knowing about the data:
-
-- **Common data range.** Different tickers may have different trading history. The preprocessing step finds the overlapping data range across all tickers and restricts every series to that window, so all models are always compared on the same dates.
-- **Stored after preprocessing.** The actual common start and end dates are saved in `data/processed/<ticker>/metadata.json` after the preprocess step runs.
-- **Git-ignored.** Both `data/raw/` and `data/processed/` are git-ignored. Run the download and preprocess steps to populate them.
-
----
-
-# Installation
-
-**Requirements:** Python 3.9.
- 
 ```bash
 # Clone the repository
 git clone <repo-url>
 cd tfg-forecasting-pipeline
- 
+
 # Create and activate a virtual environment
 python3.9 -m venv .venv
-source .venv/bin/activate    # macOS / Linux
-# .venv\Scripts\activate     # Windows
- 
+source .venv/bin/activate      # macOS / Linux
+# .venv\Scripts\activate       # Windows
+
 # Install all dependencies
 pip install -r requirements.txt
 ```
 
 ---
 
-## Running the Pipeline
+## Configuration
 
-> **To run the pipeline on different assets or time periods, edit `config.yaml`. No code changes are needed.**
+`config/config.yaml` is the single source of truth. No code changes are needed to run the pipeline on different assets or time periods (edit the config file and re-run).
 
-Run all commands from the project root. Scripts are invoked as modules so that the `src/` package is importable.
+| Parameter | Default | Description |
+|---|---|---|
+| `data.tickers` | `["AAPL", "MSFT", "AMZN", "TSLA", "JPM", "^GSPC"]` | Yahoo Finance ticker symbols to download and benchmark |
+| `data.start` | `"2015-01-09"` | Inclusive start date for the download window |
+| `data.end` | `"2025-01-10"` | Inclusive end date for the download window |
+| `data.price_field` | `"Adj Close"` | Column used as the price series for all models |
+| `features.window_size` | `30` | Lookback window length (number of past daily price differences) |
+| `features.horizon` | `1` | Forecast horizon; only `1` is supported |
+| `project.seed` | `42` | Global random seed applied before every model training run |
+| `project.device` | `cpu` | Execution device passed to PyTorch models (`cpu` or `cuda`) |
+| `split.train_ratio` | `0.70` | Fraction of windowed samples used for training |
+| `split.val_ratio` | `0.15` | Fraction used for validation (and early stopping) |
+| `split.test_ratio` | `0.15` | Fraction held out for final evaluation |
+| `metrics` | `["rmse", "mae", "mape", "directional_accuracy"]` | Metrics computed for every model and ticker |
 
-### Step 1 — Download raw data
- 
+---
+
+## Usage
+
+Run all commands from the project root. All scripts are invoked as modules so that the `src/` package is importable.
+
+### Step 0 — Download raw data
+
+**Must be run first, once, before anything else.** This step is not included in `python -m src.run`.
+
 ```bash
 python -m src.data.download
 ```
- 
-Downloads one CSV per ticker to `data/raw/`.
- 
-### Step 2 — Preprocess
- 
+
+Downloads one CSV per ticker to `data/raw/`. The files are git-ignored and must be present before preprocessing can run.
+
+### Step 1 — Preprocess
+
 ```bash
 python -m src.data.preprocess
 ```
- 
-- Finds the common date range across all tickers
-- Computes first differences of the adjusted closing price
-- Builds sliding windows and splits them into train / val / test sets
-- Saves `.npy` arrays and `metadata.json` to `data/processed/<ticker>/`
 
-### Step 3 — Train and evaluate
- 
+- Finds the overlapping date range across all tickers and restricts every series to that window
+- Computes first differences of the adjusted closing price
+- Builds sliding windows of length `window_size` and splits them into train / val / test sets
+- Fits a `StandardScaler` on the training features and applies it to val and test
+- Saves `.npy` arrays, a fitted `scaler.joblib`, and a `metadata.json` to `data/processed/<ticker>/`
+
+The `metadata.json` file contains a `preprocess_id` timestamp that is embedded in every subsequent metric report for traceability.
+
+### Step 2 — Train and evaluate all models
+
 ```bash
 python -m src.run_models
 ```
- 
-- Trains all five models for every ticker
-- Saves model files to `models/<ticker>/`
-- Writes metric results to `outputs/metrics/models_<run_id>.json` and `.csv`
-- The `preprocess_id` from Step 2 is embedded in the JSON report so every result is traceable back to the exact preprocessing run that produced it
 
-### Step 4 — (Optional) XGBoost seed sensitivity study
- 
-```bash
-python -m src.run_xg_boost_multiseed
-```
- 
-Runs XGBoost over five fixed seeds and reports mean ± std for each metric, plus the RMSE ratio relative to the naive baseline. Results are written to `outputs/metrics/xgboost_multiseed_<run_id>.json/.csv`.
- 
-### Step 5 — Generate visualizations
- 
+- Trains all five models for every ticker, in the order: naive → linear regression → XGBoost → LSTM → GRU
+- Saves model artifacts to `models/<ticker>/`
+- Saves test-set predictions (both diff space and reconstructed price space) to `outputs/predictions/`
+- Writes metric results to `outputs/metrics/models_<run_id>.json` and `models_<run_id>.csv`
+
+### Step 3 — Visualize results
+
 ```bash
 python -m src.run_visualization
 ```
- 
-Reads the latest metric report and produces:
- 
-- **Per-ticker:** prediction overlays, residual plots, train/val/test split view
-- **Cross-ticker:** grouped bar charts for RMSE, MAE, and MAPE; summary metrics table
 
-Figures are saved to `outputs/visualizations/` as `.html` (interactive) and `.png` (requires `kaleido`).
+Reads the most recent `models_*.json` file automatically and produces:
 
-### Full pipeline (single command)
+- **Per ticker:** prediction overlays, residual plots, and a train/val/test split view
+- **Cross-ticker:** grouped bar charts for each metric, and a summary metrics table
 
-Steps 2, 3, and 5 can be run in sequence with a single command:
+All figures are saved to `outputs/visualizations/` as `.html` (interactive) and `.png` (requires `kaleido`, which is included in `requirements.txt`).
+
+### Full pipeline (Steps 1–3 in sequence)
+
+After Step 0 has been run at least once:
 
 ```bash
 python -m src.run
 ```
 
----
+Runs preprocess → train/evaluate → visualize in sequence.
 
-## Key Reproducibility Design Decisions
+### Multi-seed stability study (optional)
 
-| Decision | How it works |
-|---|---|
-| **Single config file** | All settings live in `config/config.yaml` (no hidden defaults scattered across scripts) |
-| **Global seed** | `project.seed` in the config is applied via `set_global_seed()` before every model is trained |
-| **Deterministic PyTorch** | `cudnn.deterministic = True`, `benchmark = False`; DataLoader uses a seeded `torch.Generator` |
-| **XGBoost determinism** | `random_state` is set explicitly; `n_jobs=1` avoids thread-order variation |
-| **No data leakage** | `StandardScaler` is fitted on training data only, then applied to val and test |
-| **Common date range** | All tickers are trimmed to the same overlapping window before any split is made |
-| **First-difference target** | Models predict price change, not price level (avoids artificially high scores from tracking a slow trend) |
-| **Timestamped outputs** | Each run gets a unique ID (`YYYYMMDD_HHMMSS`), so old results are never overwritten |
-| **`preprocess_id` traceability** | The preprocessing run stamps a `preprocess_id` in `metadata.json`. This ID is copied into every metric report, so any result can be linked back to the exact data it was evaluated on |
-| **Price-space metrics** | RMSE, MAE, and MAPE are computed on reconstructed prices, not on raw differences |
-| **Variance reporting** | The multi-seed XGBoost script reports mean ± std across five seeds, not just the best result |
-| **Single-threaded PyTorch on CPU** | `torch.set_num_threads(1)` is called inside `fit()` for LSTM and GRU. It eliminates floating-point non-determinism from parallel CPU operations |
-| **Pinned dependencies** | `requirements.txt` locks exact versions for all packages |
+Run after Step 1 (preprocessing must be complete):
 
----
-
-## Requirements 
-
-All dependencies are pinned in `requirements.txt`. Install them with:
- 
 ```bash
-pip install -r requirements.txt
+python -m src.run_multiseed
 ```
 
+Trains XGBoost, LSTM, and GRU each across five fixed seeds (`[42, 216, 672, 888, 1111]`). For each model and ticker it reports mean ± std for every metric and the RMSE ratio relative to the naive baseline. The naive baseline is deterministic and run once. Results are written to `outputs/metrics/multiseed_<run_id>.json` and `.csv`.
+
 ---
 
-## Thesis Context
+## Models
 
-This pipeline is the practical component of a Bachelor's Thesis in Computer Science and Engineering at University of Seville.
+All five models share the `BaseModel` interface (`fit`, `predict`, `save`, `load`) and are evaluated on the same held-out test set under the same seed.
 
-The central concern of the thesis is methodological. Without a reproducible setup, any claim that one model outperforms another is hard to trust. Small differences in splits, seeds, or preprocessing can easily change the outcome. The pipeline is designed so that every design choice is documented, every experiment can be rerun exactly, and any performance difference can be attributed to the model rather than to how it was tested.
+| Model name | Class | Backend | Serialization | Early stopping |
+|---|---|---|---|---|
+| `naive_zero` | `NaiveDriftZero` | NumPy | `.json` | No |
+| `linear_regression` | `LinearRegressionModel` | scikit-learn | `.joblib` | No |
+| `xgboost` | `XGBoost` | XGBoost | `.joblib` | Yes (val RMSE) |
+| `lstm` | `LSTMModel` | PyTorch | `.pt` | Yes (val loss) |
+| `gru` | `GRUModel` | PyTorch | `.pt` | Yes (val loss) |
+
+All models predict the *first difference* of the adjusted closing price (i.e. the daily price change), not the raw price level. Before computing metrics, the pipeline reconstructs the predicted price by adding the predicted change to the last known price in the input window (`P_anchor + y_pred_diff`).
+
+---
+
+## Metrics
+
+All metrics are computed on the held-out test set. RMSE, MAE, and MAPE are evaluated in **price space** (reconstructed from predicted differences). Directional Accuracy is evaluated in **diff space** (raw predicted differences).
+
+| Metric | Definition | Space |
+|---|---|---|
+| **RMSE** | √(mean((ŷ − y)²)) | Price space |
+| **MAE** | mean(\|ŷ − y\|) | Price space |
+| **MAPE** | mean(\|ŷ − y\| / \|y\|) × 100 | Price space |
+| **Directional Accuracy (DA)** | % of test days where sign(ŷ_diff) = sign(y_diff), excluding flat days (y_diff = 0) | Diff space |
+
+Naive is excluded from Directional Accuracy comparisons in the visualization output. Naive always predicts zero price change, so its predicted direction is always sign(0) = 0, which never matches an actual up (+1) or down (−1) move, making the DA score uninformative for this baseline.
+
+---
+
+## Reproducibility
+
+The pipeline uses several mechanisms to ensure that identical inputs always produce identical outputs:
+
+- **Global seed** — `project.seed = 42` in the config is passed to `set_global_seed()` before every training run.
+- **`set_global_seed()`** — seeds Python's `random`, NumPy, PyTorch (`manual_seed`, `cuda.manual_seed_all`), and cuDNN (`deterministic = True`, `benchmark = False`).
+- **XGBoost** — `random_state` is set explicitly and `n_jobs=1` eliminates thread-order variation.
+- **LSTM / GRU** — `set_global_seed()` is called at the start of each `fit()` call; the DataLoader uses a seeded `torch.Generator` to fix shuffle order; `torch.set_num_threads(1)` eliminates floating-point non-determinism from parallel CPU operations.
+- **No data leakage** — the `StandardScaler` for input features is fitted on training data only, then applied to val and test. LSTM and GRU have an additional internal scaler for the target variable, also fitted on training labels only.
+- **Common date range** — all tickers are restricted to the same overlapping window before any split is made, so the split boundaries are identical across assets.
+- **`preprocess_id` traceability** — each preprocessing run stamps a `preprocess_id` in `metadata.json`. This ID is embedded in every metric report (`models_*.json`), so any result can be linked back to the exact data run that produced it.
+- **Pinned dependencies** — `requirements.txt` locks exact versions for all packages.
+- **Pinned Python version** — `.python-version` pins Python 3.9 for pyenv.
+
+---
+
+## Outputs
+
+After a full run the following files are produced:
+
+```
+outputs/
+├── metrics/
+│   ├── models_<run_id>.json          # Detailed per-ticker, per-model metric results
+│   ├── models_<run_id>.csv           # Flat tabular summary of the same results
+│   ├── multiseed_<run_id>.json       # Per-seed raw results + mean/std summary
+│   └── multiseed_<run_id>.csv        # Flat tabular summary of multi-seed results
+├── predictions/
+│   ├── <ticker>_y_test_diff_<run_id>.npy         # Ground-truth differences
+│   ├── <ticker>_y_test_price_<run_id>.npy        # Ground-truth reconstructed prices
+│   ├── <ticker>_<model>_y_pred_diff_<run_id>.npy # Model predictions in diff space
+│   └── <ticker>_<model>_y_pred_price_<run_id>.npy# Model predictions in price space
+└── visualizations/
+    ├── <ticker>/
+    │   ├── predictions.html / .png   # Prediction overlays on the test set
+    │   ├── residuals.html / .png     # Residual plots per model
+    │   └── split.html / .png        # Full price series with train/val/test split marked
+    ├── metrics_RMSE.html / .png      # Cross-ticker grouped bar chart
+    ├── metrics_MAE.html / .png
+    ├── metrics_MAPE.html / .png
+    ├── metrics_Directional_Accuracy.html / .png
+    └── metrics_table.html            # Summary table of all metrics across all tickers and models
+
+models/
+└── <ticker>/
+    ├── naive_zero.json
+    ├── linear_regression.joblib
+    ├── xgboost.joblib
+    ├── lstm.pt
+    └── gru.pt
+```
+
+`<run_id>` is a `YYYYMMDD_HHMMSS` timestamp. Old results are never overwritten.
+
+---
+
+## Known Limitations
+
+- **Single static split.** The pipeline uses one fixed chronological train/val/test split. Walk-forward or expanding-window validation is not implemented. This is a design choice to keep the comparison controlled and the pipeline simple, not a financial modelling decision.
+- **Univariate input only.** Each model receives a window of past price differences for a single asset. The pipeline is intentionally minimal on the feature side so that differences in performance can be attributed to the model architecture, not to feature engineering.
+- **Horizon is fixed at 1.** Multi-step forecasting is not supported. The `features.horizon` parameter must remain set to `1`.
+- **Device support is CPU-only in practice.** `project.device` accepts `cpu` or `cuda`, but the pipeline has only been tested on CPU. GPU support is architectually in place (tensors moved via `.to(device)`) but has not been validated.

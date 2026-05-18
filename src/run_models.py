@@ -10,13 +10,14 @@ from src.models.linear_regression import LinearRegressionModel
 from src.models.xgboost import XGBoost
 from src.models.lstm import LSTMModel
 from src.models.gru import GRUModel
-from src.evaluation.metrics import METRIC_REGISTRY
+from src.evaluation.metrics import METRIC_REGISTRY, DIFF_SPACE_METRICS
 from src.utils.config import load_config
 from src.utils.reproducibility import set_global_seed
     
 def load_processed(processed_dir, ticker):
     """
     Load train/val/test splits and diff-mode anchor arrays.
+    X arrays are already scaled.
     """
     tdir = os.path.join(processed_dir, ticker.replace("^", ""))
     
@@ -28,11 +29,12 @@ def load_processed(processed_dir, ticker):
     y_test = np.load(os.path.join(tdir, "y_test.npy"))
     P_anchor_test = np.load(os.path.join(tdir, "P_anchor_test.npy")) 
     y_test_price = np.load(os.path.join(tdir, "y_test_price.npy"))
+    scaler_path = os.path.join(tdir, "scaler.joblib")
 
     with open(os.path.join(tdir, "metadata.json")) as f:
         meta = json.load(f)
     
-    return (X_train, y_train), (X_val, y_val), (X_test, y_test), P_anchor_test, y_test_price, meta
+    return (X_train, y_train), (X_val, y_val), (X_test, y_test), P_anchor_test, y_test_price, meta, scaler_path
 
 def evaluate(y_true, y_pred, metric_names: list) -> dict:
     """
@@ -95,7 +97,7 @@ def main():
 
     for ticker in tickers:
         # Load train and test data for the current ticker
-        (X_train, y_train), (X_val, y_val), (X_test, y_test), P_anchor_test, y_test_price, meta = load_processed(processed_dir, ticker)
+        (X_train, y_train), (X_val, y_val), (X_test, y_test), P_anchor_test, y_test_price, meta, scaler_path = load_processed(processed_dir, ticker)
         
         ticker_key = ticker.replace("^", "")
         
@@ -106,6 +108,7 @@ def main():
         ticker_result = {
             "ticker": ticker,
             "preprocess_id": meta.get("preprocess_id"),
+            "scaler_path": scaler_path,
             "models": {},
         }
 
@@ -129,9 +132,13 @@ def main():
             y_pred_price = P_anchor_test + y_pred_diff
             pred_price_path = os.path.join(out_preds, f"{ticker_key}_{name}_y_pred_price_{run_id}.npy")
             np.save(pred_price_path, y_pred_price)
-            metrics_dict = evaluate(y_test_price, y_pred_price, metric_names)
+
+            price_metric_names = [m for m in metric_names if m not in DIFF_SPACE_METRICS]
+            diff_metric_names = [m for m in metric_names if m in DIFF_SPACE_METRICS]
+            metrics_dict = evaluate(y_test_price, y_pred_price, price_metric_names)
+            if diff_metric_names:
+                metrics_dict.update(evaluate(y_test, y_pred_diff, diff_metric_names))
             metrics_dict["y_pred_diff_path"] = pred_diff_path
-            metrics_dict["y_pred_price_path"] = pred_price_path
 
             ticker_result["models"][name] = metrics_dict
 
