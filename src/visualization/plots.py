@@ -3,41 +3,19 @@ import numpy as np
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
-# Fixed color palette, naive_zero always gets index 0 (grey) regardless
-# of its position in the input dict. Remaining models are assigned in order.
-MODULE_COLORS = [
-    "#7f7f7f",
-    "#1f77b4",
-    "#ff7f02",
-    "#d62728",
-    "#2ca02c",
-    "#9467bd",
-    "#8c564b",
-    "#e377c2",
-]
-
-def _color_map(model_names):
-    """
-    Return {model_name: color} with naive_zero always pinned to grey.
-    """
-    colors = {}
-    idx = 0
-    if "naive_zero" in model_names:
-        colors["naive_zero"] = MODULE_COLORS[0]
-        idx = 1
-    for name in model_names:
-        if name == "naive_zero":
-            continue
-        colors[name] = MODULE_COLORS[idx % len(MODULE_COLORS)]
-        idx += 1
-    return colors
+MODEL_COLORS = {
+    "naive_zero": "#7f7f7f",
+    "linear_regression": "#1f77b4",
+    "xgboost": "#ff7f02",
+    "lstm": "#d62728",
+    "gru": "#2ca02c",
+}
 
 def plot_predictions(y_true, predictions_dict, ticker, dates=None):
     """
     Reconstructed price predictions vs ground truth for one ticker.
     """
     x = dates if dates is not None else np.arange(len(y_true))
-    colors = _color_map(list(predictions_dict.keys()))
 
     fig = go.Figure()
     fig.add_trace(go.Scatter(
@@ -50,7 +28,7 @@ def plot_predictions(y_true, predictions_dict, ticker, dates=None):
             x=x, y=y_pred,
             name=name,
             opacity=0.8,
-            line=dict(color=colors[name], width=1.5),
+            line=dict(color=MODEL_COLORS.get(name, "#888888"), width=1.5),
         ))
     
     fig.update_layout(
@@ -64,7 +42,7 @@ def plot_predictions(y_true, predictions_dict, ticker, dates=None):
 
 def plot_metrics_comparison(metrics_dict, metric_name):
     """
-    Grouped bar chart: one group per ticker, one bar per model-
+    Grouped bar chart: one group per ticker, one bar per model
     """
     tickers = list(metrics_dict.keys())
 
@@ -72,7 +50,6 @@ def plot_metrics_comparison(metrics_dict, metric_name):
     all_models = list(dict.fromkeys(
         m for t in tickers for m in metrics_dict[t]
     ))
-    colors = _color_map(all_models)
 
     fig = go.Figure()
     for model in all_models:
@@ -81,7 +58,7 @@ def plot_metrics_comparison(metrics_dict, metric_name):
             name=model,
             x=tickers,
             y=values,
-            marker_color=colors[model],
+            marker_color=MODEL_COLORS.get(model, "#888888"),
         ))
 
     fig.update_layout(
@@ -146,7 +123,6 @@ def plot_residuals(y_true, predictions_dict, ticker, dates=None):
     model_names = list(predictions_dict.keys())
     n_models = len(model_names)
     x = dates if dates is not None else np.arange(len(y_true))
-    colors = _color_map(model_names)
 
     fig = make_subplots(
         rows=n_models, cols=1,
@@ -162,7 +138,7 @@ def plot_residuals(y_true, predictions_dict, ticker, dates=None):
                 x=x, y=residuals,
                 name=name,
                 showlegend=False,
-                line=dict(color=colors[name], width=1.2),
+                line=dict(color=MODEL_COLORS.get(name, "#888888"), width=1.2),
             ),
             row=i, col=1,
         )
