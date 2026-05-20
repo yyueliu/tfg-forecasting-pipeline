@@ -22,9 +22,17 @@ def mape(y_true, y_pred, eps=1e-8):
     """
     Mean Absolute Percentage Error (MAPE)
     Uses a small epsilon to avoid division to zero
+    Must be called with price-space values, not first-difference values
     """
     y_true = np.asarray(y_true)
     y_pred = np.asarray(y_pred)
+    if np.mean(np.abs(y_true)) < 1.0:
+        raise ValueError(
+            f"mape() received y_true with mean absolute value "
+            f"{np.mean(np.abs(y_true)):.6} < 1.0. MAPE must be evaluated in "
+            f"price space (pass y_test_price, not y_test). Near-zero denominators "
+            f"produce meaningless results."
+        )
     denom = np.maximum(np.abs(y_true), eps)
     return float(np.mean(np.abs((y_true - y_pred) / denom)) * 100.0)
 

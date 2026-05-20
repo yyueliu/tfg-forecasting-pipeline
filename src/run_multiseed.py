@@ -17,6 +17,8 @@ SEEDS = [42, 216, 672, 888, 1111]
 
 def load_processed(processed_dir: str, ticker: str):
     tdir = os.path.join(processed_dir, ticker.replace("^", ""))
+    with open(os.path.join(tdir, "metadata.json")) as f:
+        meta = json.load(f)
     X_train = np.load(os.path.join(tdir, "X_train.npy"))
     y_train = np.load(os.path.join(tdir, "y_train.npy"))
     X_val = np.load(os.path.join(tdir, "X_val.npy"))
@@ -24,7 +26,7 @@ def load_processed(processed_dir: str, ticker: str):
     X_test = np.load(os.path.join(tdir, "X_test.npy"))
     y_test = np.load(os.path.join(tdir, "y_test.npy"))
     P_anchor_test = np.load(os.path.join(tdir, "P_anchor_test.npy")) 
-    y_test_price = np.load(os.path.join(tdir, "y_test_price.npy")) 
+    y_test_price = np.load(os.path.join(tdir, f"y_test_price_{meta['preprocess_id']}.npy")) 
     
     return (
         (X_train, y_train), (X_val, y_val), (X_test, y_test), 

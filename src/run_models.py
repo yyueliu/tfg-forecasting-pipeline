@@ -21,6 +21,9 @@ def load_processed(processed_dir, ticker):
     """
     tdir = os.path.join(processed_dir, ticker.replace("^", ""))
     
+    with open(os.path.join(tdir, "metadata.json")) as f:
+        meta = json.load(f)
+
     X_train = np.load(os.path.join(tdir, "X_train.npy"))
     y_train = np.load(os.path.join(tdir, "y_train.npy"))
     X_val = np.load(os.path.join(tdir, "X_val.npy"))
@@ -28,11 +31,8 @@ def load_processed(processed_dir, ticker):
     X_test = np.load(os.path.join(tdir, "X_test.npy"))
     y_test = np.load(os.path.join(tdir, "y_test.npy"))
     P_anchor_test = np.load(os.path.join(tdir, "P_anchor_test.npy")) 
-    y_test_price = np.load(os.path.join(tdir, "y_test_price.npy"))
+    y_test_price = np.load(os.path.join(tdir, f"y_test_price_{meta['preprocess_id']}.npy"))
     scaler_path = os.path.join(tdir, "scaler.joblib")
-
-    with open(os.path.join(tdir, "metadata.json")) as f:
-        meta = json.load(f)
     
     return (X_train, y_train), (X_val, y_val), (X_test, y_test), P_anchor_test, y_test_price, meta, scaler_path
 
@@ -56,7 +56,6 @@ def main():
     metric_names = cfg["metrics"]
 
     seed = cfg["project"]["seed"]
-    set_global_seed(seed)
 
     unknown = [m for m in metric_names if m not in METRIC_REGISTRY]
     if unknown:
@@ -100,6 +99,7 @@ def main():
         (X_train, y_train), (X_val, y_val), (X_test, y_test), P_anchor_test, y_test_price, meta, scaler_path = load_processed(processed_dir, ticker)
         
         ticker_key = ticker.replace("^", "")
+        os.makedirs(os.path.join(models_dir, ticker_key), exist_ok=True)
         
         # Save ground truth in diff space and price space
         np.save(os.path.join(out_preds, f"{ticker_key}_y_test_diff_{run_id}.npy"), y_test)
@@ -116,6 +116,7 @@ def main():
             model = model_class()
             
             # Train the model and generate predictions on the test set
+            set_global_seed(seed)
             model.fit(X_train, y_train, X_val, y_val)
 
             ext = {"naive_zero": "json", "lstm": "pt", "gru": "pt"}.get(name, "joblib")

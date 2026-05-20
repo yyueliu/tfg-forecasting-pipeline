@@ -42,6 +42,7 @@ class XGBoost(BaseModel):
                 verbose=False,
             )
         else:
+            self.model.set_params(early_stopping_rounds=None)
             self.model.fit(X, y, verbose=False)
 
         return self
@@ -50,11 +51,18 @@ class XGBoost(BaseModel):
         return self.model.predict(np.asarray(X)).astype(np.float64)
     
     def save(self, path: str):
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        joblib.dump(self.model, path)
+        d = os.path.dirname(path)
+        if d:
+            os.makedirs(d, exist_ok=True)
+        joblib.dump(
+            {"model": self.model, "early_stopping_rounds": self._early_stopping_rounds},
+            path,
+        )
 
     @classmethod
     def load(cls, path: str):
+        data = joblib.load(path)
         instance = cls()
-        instance.model = joblib.load(path)
+        instance.model = data["model"]
+        instance._early_stopping_rounds = data["early_stopping_rounds"]
         return instance

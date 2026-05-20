@@ -17,7 +17,9 @@ class NaiveDriftZero(BaseModel):
         return np.zeros(len(X))
     
     def save(self, path: str):
-        os.makedirs(os.path.dirname(path), exist_ok=True)
+        d = os.path.dirname(path)
+        if d:
+            os.makedirs(d, exist_ok=True)
         with open(path, "w") as f:
             json.dump({"model": "NaiveDriftZero"}, f)
     

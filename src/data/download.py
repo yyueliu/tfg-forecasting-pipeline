@@ -42,7 +42,8 @@ def download_data(config_path: str):
 
         # Flatten columns if multiple levels appear
         if isinstance(df.columns, pd.MultiIndex):
-            df.columns = df.columns.get_level_values(0)
+            level = 1 if ticker in df.columns.get_level_values(0) else 0
+            df.columns = df.columns.get_level_values(level)
         
         # Convert Date index into a column
         df = df.reset_index()

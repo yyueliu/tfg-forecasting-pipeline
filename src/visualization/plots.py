@@ -70,6 +70,168 @@ def plot_metrics_comparison(metrics_dict, metric_name):
     )
     return fig
 
+def plot_multiseed_metrics_comparison(ms_data, metric_name, include_naive=True):
+    """
+    Grouped bar chart of mean ± 1 std per model per ticker for one metric
+    Naive is included as a deterministic reference bar (std = 0)
+    """
+    _DISPLAY = {
+    "rmse": "RMSE",
+    "mae": "MAE",
+    "mape": "MAPE",
+    "directional_accuracy": "DA (%)",
+    }
+
+    # multiseed JSON keys for seeded models
+    seeded_models = ["xgboost", "lstm", "gru"]
+    tickers = list(ms_data["tickers"].keys())
+    n_seeds = len(ms_data["seeds"])
+
+    fig = go.Figure()
+
+    # Naive reference bar
+    if include_naive: 
+        naive_vals = [ms_data["tickers"][t]["naive"][metric_name] for t in tickers]
+        fig.add_trace(go.Bar(
+            name="naive",
+            x=tickers,
+            y=naive_vals,
+            error_y=dict(type="data", array=[0.0] * len(tickers), visible=True),
+            marker_color=MODEL_COLORS.get("naive_zero", "#7f7f7f"),
+        ))
+
+    for model in seeded_models:
+        means, stds = [], []
+        for ticker in tickers:
+            summary = ms_data["tickers"][ticker][model]["summary"]
+            means.append(summary[f"{metric_name}_mean"])
+            stds.append(summary[f"{metric_name}_std"])
+        fig.add_trace(go.Bar(
+            name=model,
+            x=tickers,
+            y=means,
+            error_y=dict(type="data", array=stds, visible=True),
+            marker_color=MODEL_COLORS.get(model, "#888888"),
+        ))
+
+    label = _DISPLAY.get(metric_name, metric_name)
+    fig.update_layout(
+        barmode="group",
+        title=f"{label} by Ticker and Model (Mean ± 1 Std, {n_seeds} Seeds)",
+        xaxis_title="Ticker",
+        yaxis_title=label,
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+    )
+    return fig
+
+def plot_rmse_ratio(ms_data):
+    """
+    Grouped bar chart of mean RMSE / naive RMSE per model per ticker, ± 1 std.
+    Dashed line at 1.0 marks the naive (random walk) baseline
+    Values above 1.0 indicate the model is worse than naive
+    """
+    seeded_models = ["xgboost", "lstm", "gru"]
+    tickers = list(ms_data["tickers"].keys())
+    n_seeds = len(ms_data["seeds"])
+
+    fig = go.Figure()
+    for model in seeded_models:
+        means, stds = [], []
+        for ticker in tickers:
+            summary = ms_data["tickers"][ticker][model]["summary"]
+            means.append(summary["ratio_rmse_naive_mean"])
+            stds.append(summary["ratio_rmse_naive_std"])
+        fig.add_trace(go.Bar(
+            name=model,
+            x=tickers,
+            y=means,
+            error_y=dict(type="data", array=stds, visible=True),
+            marker_color=MODEL_COLORS.get(model, "#888888"),
+        ))
+
+    fig.add_hline(
+        y=1.0,
+        line=dict(color="black", dash="dash", width=1.5),
+        annotation_text="Naive Baseline",
+        annotation_position="top right",
+    )
+    fig.update_layout(
+        barmode="group",
+        title=f"RMSE / Naive RMSE by Ticker and Model (Mean ± 1 Std, {n_seeds} Seeds)",
+        xaxis_title="Ticker",
+        yaxis_title="RMSE / Naive RMSE",
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+    )
+    return fig
+
+def plot_seed_strip(ms_data):
+    """
+    Strip plot: individual per-seed RMSE / naive RMSE for each model, one subplot per model
+    Show seed-to-seed consistency of the ratio, supporting the robustness claim
+    Dashed line at 1.0 marks the naive baseline
+    """
+    seeded_models = ["xgboost", "lstm", "gru"]
+    tickers = list(ms_data["tickers"].keys())
+    seeds = ms_data["seeds"]
+    n_seeds = len(seeds)
+    ticker_positions = list(range(len(tickers)))
+
+    fig = make_subplots(
+        rows=len(seeded_models), cols=1,
+        shared_xaxes=True,
+        subplot_titles=seeded_models,
+        vertical_spacing=0.10,
+    )
+
+    jitter = np.linspace(-0.2, 0.2, n_seeds)
+
+    for row_idx, model in enumerate(seeded_models, start=1):
+        color = MODEL_COLORS.get(model, "#888888")
+        for t_idx, ticker in enumerate(tickers):
+            t_data = ms_data["tickers"][ticker]
+            naive_rmse = t_data["naive"]["rmse"]
+            ratios = [
+                t_data[model]["seeds_raw"][str(s)]["rmse"] / naive_rmse
+                for s in seeds
+            ]
+            fig.add_trace(
+                go.Scatter(
+                    x=[t_idx + j for j in jitter],
+                    y=ratios,
+                    mode="markers",
+                    name=model,
+                    showlegend=(t_idx == 0),
+                    marker=dict(color=color, size=8, opacity=0.8),
+                    customdata=[[ticker, s] for s in seeds],
+                    hovertemplate=(
+                        "%{customdata[0]} seed=%{customdata[1]}<br>"
+                        "ratio=%{y:.4f}<extra></extra>"
+                    ),
+                ),
+                row=row_idx, col=1,
+            )
+        fig.add_hline(
+            y=1.0,
+            line=dict(color="black", dash="dash", width=1),
+            row=row_idx, col=1,
+        )
+        fig.update_xaxes(
+            tickmode="array",
+            tickvals=ticker_positions,
+            ticktext=tickers,
+            row=row_idx, col=1,
+        )
+        fig.update_yaxes(title_text="RMSE Ratio", row=row_idx, col=1)
+    
+    fig.update_xaxes(title_text="Ticker", row=len(seeded_models), col=1)
+    fig.update_layout(
+        title=f"Per-Seed RMSE / Naive RMSE ({n_seeds} Seeds)",
+        height=280 * len(seeded_models),
+        hovermode="closest",
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+    )
+    return fig
+
 def plot_train_val_test_split(price_series, train_end_idx, val_end_idx, ticker, dates=None):
     """
     Full price series colored by split region with vertical boundary lines.
@@ -162,21 +324,39 @@ def plot_residuals(y_true, predictions_dict, ticker, dates=None):
 def build_metrics_table(metrics_dict):
     """
     Styled table with one row per (ticker, model) pair.
+    Columns are derived from the metric keys present in the data
     """
+    _DISPLAY = {
+        "rmse": "RMSE",
+        "mae": "MAE",
+        "mape": "MAPE",
+        "directional_accuracy": "DA (%)",
+    }
+
+    # Derive metric keys from the first available model entry
+    metric_keys = []
+    for ticker_data in metrics_dict.values():
+        for model_data in ticker_data.values():
+            metric_keys = list(model_data.keys())
+            break
+        if metric_keys:
+            break
+
+    def _fmt(key, val):
+        if val != val: # NaN
+            return "N/A"
+        return f"{val:.1f}" if key == "directional_accuracy" else f"{val:.4f}"
+
     rows = []
     for ticker in sorted(metrics_dict.keys()):
         for model in sorted(metrics_dict[ticker].keys()):
             m = metrics_dict[ticker][model]
-            rows.append({
-                "Ticker": ticker,
-                "Model": model,
-                "RMSE": m.get("rmse", float("nan")),
-                "MAE": m.get("mae", float("nan")),
-                "MAPE": m.get("mape", float("nan")),
-                "DA": m.get("directional_accuracy", float("nan")),
-            })
+            row = {"Ticker": ticker, "Model": model}
+            for k in metric_keys:
+                row[k] = m.get(k, float("nan"))
+            rows.append(row)
     
-    header_vals = ["Ticker", "Model", "RMSE", "MAE", "MAPE", "DA (%)"]
+    header_vals = ["Ticker", "Model"] + [_DISPLAY.get(k, k) for k in metric_keys]
     n_cols = len(header_vals)
     row_colors = ["#f2f2f2" if i % 2 == 0 else "white" for i in range(len(rows))]
 
@@ -191,10 +371,10 @@ def build_metrics_table(metrics_dict):
             values=[
                 [r["Ticker"] for r in rows],
                 [r["Model"] for r in rows],
-                [f"{r['RMSE']:.4f}" for r in rows],
-                [f"{r['MAE']:.4f}" for r in rows],
-                [f"{r['MAPE']:.4f}" for r in rows],
-                ["N/A" if r["DA"] != r["DA"] else f"{r['DA']:.1f}" for r in rows]
+                
+            ] + [
+                [_fmt(k, r[k]) for r in rows]
+                for k in metric_keys
             ],
             fill_color=[row_colors] * n_cols,
             align="left",
@@ -217,11 +397,63 @@ def save_figure(fig, path_html, path_png=None):
     fig.write_html(path_html)
 
     if path_png is not None:
+        parent_png = os.path.dirname(path_png)
+        if parent_png:
+            os.makedirs(parent_png, exist_ok=True)
         try:
-            import kaleido
-            parent_png = os.path.dirname(path_png)
-            if parent_png:
-                os.makedirs(parent_png, exist_ok=True)
             fig.write_image(path_png)
-        except ImportError:
-            print(f"Kaleido is not installed. Skipping PNG: {path_png}")
+        except Exception:
+            print(f"Kaleido is not installed or misconfigured. Skipping PNG: {path_png}")
+
+def plot_timing_results(timing_df):
+    """
+    Side by side bar charts: training time (s) and per instance inference time (ms) with ±1 std error bars
+    """
+    models = timing_df["model"].tolist()
+    colors = [MODEL_COLORS.get(m, "#888888") for m in models]
+
+    fig = make_subplots(
+        rows=1, cols=2,
+        subplot_titles=["Training Time (s)", "Inference Time per Instance (ms)"],
+        horizontal_spacing=0.18,
+    )
+
+    fig.add_trace(
+        go.Bar(
+            x=models,
+            y=timing_df["train_time_mean_s"].tolist(),
+            error_y=dict(
+                type="data",
+                array=timing_df["train_time_std_s"].tolist(),
+                visible=True,
+            ),
+            marker_color=colors,
+            showlegend=False,
+        ),
+        row=1, col=1,
+    )
+
+    fig.add_trace(
+        go.Bar(x=models,
+            y=timing_df["infer_time_mean_ms"].tolist(),
+            error_y=dict(
+                type="data",
+                array=timing_df["infer_time_std_ms"].tolist(),
+                visible=True,
+            ),
+            marker_color=colors,
+            showlegend=False,
+        ),
+        row=1, col=2,
+    )
+
+    fig.update_layout(
+        title="Model Timing Benchmark",
+        hovermode="x unified",
+        width=900,
+    )
+    fig.update_yaxes(title_text="Time (s)", type="log", row=1, col=1)
+    fig.update_yaxes(title_text="Time (ms)", type="log" ,row=1, col=2, title_standoff=10)
+
+    return fig
+    

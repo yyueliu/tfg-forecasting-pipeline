@@ -33,7 +33,7 @@ def main():
         raise ValueError(
             f"horizon={horizon} is not supported. "
             "The diff target stores a single price change per sample. "
-            "Reconstruction the absolute price for horizon > 1 requires summing "
+            "Reconstructing the absolute price for horizon > 1 requires summing "
             "intermediate differences, which is not implemented. "
             "Set features.horizon to 1."
     )
@@ -121,7 +121,7 @@ def main():
         np.save(os.path.join(out_dir, "P_anchor_train.npy"), P_anchor_train)
         np.save(os.path.join(out_dir, "P_anchor_val.npy"), P_anchor_val)
         np.save(os.path.join(out_dir, "P_anchor_test.npy"), P_anchor_test)
-        np.save(os.path.join(out_dir, "y_test_price.npy"), y_test_price)
+        np.save(os.path.join(out_dir, f"y_test_price_{preprocess_id}.npy"), y_test_price)
 
         # Save metadata for reproducibility
         meta = {

@@ -68,7 +68,7 @@ class GRUModel(BaseModel):
 
         # Scaler is fit only on training data and applied consistently to val/test
         self._y_scaler = StandardScaler()
-        X_s = X_train
+        X_train_scaled = X_train
         y_s = self._y_scaler.fit_transform(y_train.reshape(-1, 1)).ravel()
 
         has_val = X_val is not None and y_val is not None
@@ -85,7 +85,7 @@ class GRUModel(BaseModel):
         optimizer = torch.optim.Adam(self._net.parameters(), lr=self.learning_rate)
         criterion = nn.MSELoss()
 
-        Xt = torch.tensor(X_s, dtype=torch.float32).unsqueeze(-1).to(self.device)
+        Xt = torch.tensor(X_train_scaled, dtype=torch.float32).unsqueeze(-1).to(self.device)
         yt = torch.tensor(y_s, dtype=torch.float32).to(self.device)
 
         # Fixed generator pins the shuffle order across runs with the same seed
@@ -147,6 +147,8 @@ class GRUModel(BaseModel):
         return self
     
     def predict(self, X):
+        if self._net is None:
+            raise RuntimeError("Model has not been fitted. Call fit() first.")
         X = np.asarray(X, dtype=np.float64)
         Xt = torch.tensor(X, dtype=torch.float32).unsqueeze(-1).to(self.device)
         self._net.eval()
@@ -159,7 +161,9 @@ class GRUModel(BaseModel):
         )
     
     def save(self, path: str):
-        os.makedirs(os.path.dirname(path), exist_ok=True)
+        d = os.path.dirname(path)
+        if d:
+            os.makedirs(d, exist_ok=True)
         torch.save(
             {
                 "hparams": {

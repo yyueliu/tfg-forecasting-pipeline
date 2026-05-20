@@ -12,6 +12,10 @@ from src.visualization import (
     plot_residuals,
     build_metrics_table,
     save_figure,
+    plot_timing_results,
+    plot_multiseed_metrics_comparison,
+    plot_rmse_ratio,
+    plot_seed_strip,
 )
 from src.evaluation.metrics import DIFF_SPACE_METRICS
 
@@ -22,6 +26,15 @@ def _latest_metrics_json(metrics_dir):
     candidates = sorted(glob.glob(os.path.join(metrics_dir, "models_*.json")))
     if not candidates:
         raise FileNotFoundError(f"No models_*.json found in {metrics_dir}")
+    return candidates[-1]
+
+def _latest_multiseed_json(metrics_dir):
+    """
+    Return path to the most recent multiseed_*.json by lexicographic order.
+    """
+    candidates = sorted(glob.glob(os.path.join(metrics_dir, "multiseed_*.json")))
+    if not candidates:
+        return None
     return candidates[-1]
 
 def _run_id_from_path(json_path):
@@ -99,8 +112,9 @@ def main():
         ticker_key = ticker.replace("^", "")
         ticker_label = ticker
 
-        # Load ground truth
-        y_true = np.load(os.path.join(processed_dir, ticker_key, "y_test_price.npy"))
+        # Load ground truth from the run-id-specific file that matches the metrics report
+        preprocess_id = json_data["tickers"][ticker_label]["preprocess_id"]
+        y_true = np.load(os.path.join(processed_dir, ticker_key, f"y_test_price_{preprocess_id}.npy"))
 
         # Load metadata for date alignment
         with open(os.path.join(processed_dir, ticker_key, "metadata.json")) as f:
@@ -184,6 +198,53 @@ def main():
     save_figure(fig, html_t)
     generated.append(html_t)
 
+    timing_csv =  os.path.join(metrics_dir, "timing_latest.csv")
+    if os.path.exists(timing_csv):
+        timing_df = pd.read_csv(timing_csv)
+        fig = plot_timing_results(timing_df)
+        html_timing = os.path.join(viz_dir, "timing_benchmark.html")
+        png_timing = os.path.join(viz_dir, "timing_benchmark.png")
+        save_figure(fig, html_timing, png_timing)
+        generated.append(html_timing)
+    else:
+        print("timing_latest.csv not found - skipping timing chart.")
+    
+    multiseed_json_path = _latest_multiseed_json(metrics_dir)
+    if multiseed_json_path is not None:
+        with open(multiseed_json_path) as f:
+            ms_data = json.load(f)
+        print(f"Using multiseed file: {multiseed_json_path}")
+        ms_dir = os.path.join(viz_dir, "multiseed")
+        metric_display = {
+            "rmse": "RMSE",
+            "mae": "MAE",
+            "mape": "MAPE",
+            "directional_accuracy": "Directional_Accuracy",
+        }
+        for m in metric_names:
+            label = metric_display.get(m, m)
+            fig = plot_multiseed_metrics_comparison(
+                ms_data, m, include_naive=(m not in DIFF_SPACE_METRICS)
+            )
+            html_ms = os.path.join(ms_dir, f"multiseed_metrics_{label}.html")
+            png_ms = os.path.join(ms_dir, f"multiseed_metrics_{label}.png")
+            save_figure(fig, html_ms, png_ms)
+            generated.append(html_ms)
+        
+        fig = plot_rmse_ratio(ms_data)
+        html_ratio = os.path.join(ms_dir, "multiseed_rmse_ratio.html")
+        png_ratio = os.path.join(ms_dir, "multiseed_rmse_ratio.png")
+        save_figure(fig, html_ratio, png_ratio)
+        generated.append(html_ratio)
+
+        fig = plot_seed_strip(ms_data)
+        html_strip = os.path.join(ms_dir, "multiseed_seed_strip.html")
+        png_strip = os.path.join(ms_dir, "multiseed_seed_strip.png")
+        save_figure(fig, html_strip, png_strip)
+        generated.append(html_strip)
+    else:
+        print("No multiseed_*.json found - skipping multiseed charts.")
+    
     print("\nGenerated files:")
     for p in generated:
         print(f"    {p}")
