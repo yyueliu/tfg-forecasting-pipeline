@@ -4,6 +4,7 @@ import pandas as pd
 import numpy as np
 import joblib
 from datetime import datetime
+from pathlib import Path
 
 from src.data.load import load_ticker_csv
 from src.features.windowing import make_windows
@@ -11,8 +12,11 @@ from src.utils.config import load_config
 from src.utils.reproducibility import set_global_seed
 from sklearn.preprocessing import StandardScaler
 
-def main():
-    cfg = load_config("config/config.yaml")
+def main(config_path: str = "config/config.yaml"):
+    """
+    Preprocess raw ticker CSVs into train/val/test splits ready for model training.
+    """
+    cfg = load_config(config_path)
     set_global_seed(cfg["project"]["seed"])
 
     raw_dir = cfg["paths"]["data_raw"]
@@ -121,12 +125,17 @@ def main():
         np.save(os.path.join(out_dir, "P_anchor_train.npy"), P_anchor_train)
         np.save(os.path.join(out_dir, "P_anchor_val.npy"), P_anchor_val)
         np.save(os.path.join(out_dir, "P_anchor_test.npy"), P_anchor_test)
-        np.save(os.path.join(out_dir, f"y_test_price_{preprocess_id}.npy"), y_test_price)
+        new_npy = f"y_test_price_{preprocess_id}.npy"
+        np.save(os.path.join(out_dir, new_npy), y_test_price)
+        for stale in Path(out_dir).glob("y_test_price_*.npy"):
+            if stale.name != new_npy:
+                stale.unlink()
 
         # Save metadata for reproducibility
         meta = {
             "ticker": t,
             "preprocess_id": preprocess_id,
+            "seed": cfg["project"]["seed"],
             "field": field,
             "window_size": window_size,
             "horizon": horizon,

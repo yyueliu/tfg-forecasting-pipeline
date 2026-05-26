@@ -39,7 +39,7 @@ def mape(y_true, y_pred, eps=1e-8):
 def directional_accuracy(y_true, y_pred):
     """
     Directional Accuracy (DA)
-    Percentage of test samples where the predicted direction of price change matches the actual direction
+    Percentage of test samples where the predicted direction of price change matches the actual direction.
     """
     y_true = np.asarray(y_true)
     y_pred = np.asarray(y_pred)

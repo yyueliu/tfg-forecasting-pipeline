@@ -10,7 +10,7 @@ from src.utils.reproducibility import set_global_seed
 
 class _LSTMNet(nn.Module):
     """
-    One LSTM layer followed by a scalar linear readout.
+    LSTM with configurable number of layers followed by a scalar linear readout.
     """
 
     def __init__(self, hidden_size: int, num_layers: int, dropout: float):
@@ -63,6 +63,7 @@ class LSTMModel(BaseModel):
 
     def fit(self, X_train, y_train, X_val=None, y_val=None):
         set_global_seed(self.seed)
+        # Forces single-threaded CPU operations, eliminating floating-point non-determinism
         torch.set_num_threads(1)
 
         X_train = np.asarray(X_train, dtype=np.float64)

@@ -1,6 +1,7 @@
 import os
 import glob
 import json
+import shutil
 import numpy as np
 import pandas as pd
 
@@ -21,7 +22,7 @@ from src.evaluation.metrics import DIFF_SPACE_METRICS
 
 def _latest_metrics_json(metrics_dir):
     """
-    Return path to the most recent models_*.json by lexicographic order.
+    Return path to the most recent models_*.json by lexicographic order
     """
     candidates = sorted(glob.glob(os.path.join(metrics_dir, "models_*.json")))
     if not candidates:
@@ -30,12 +31,10 @@ def _latest_metrics_json(metrics_dir):
 
 def _latest_multiseed_json(metrics_dir):
     """
-    Return path to the most recent multiseed_*.json by lexicographic order.
+    Return path to the most recent multiseed_*.json by lexicographic order
     """
     candidates = sorted(glob.glob(os.path.join(metrics_dir, "multiseed_*.json")))
-    if not candidates:
-        return None
-    return candidates[-1]
+    return candidates[-1] if candidates else None
 
 def _run_id_from_path(json_path):
     """
@@ -43,23 +42,41 @@ def _run_id_from_path(json_path):
     """
     return os.path.basename(json_path).replace("models_", "").replace(".json", "")
 
+
+def _save_versioned(fig, html_base, run_id, png_base=None):
+    """
+    Save a figure to both a run_id-stamped archive and a _latest stable alias
+    """
+    stamped_html = f"{html_base}_{run_id}.html"
+    latest_html = f"{html_base}_latest.html"
+
+    stamped_png = f"{png_base}_{run_id}.png" if png_base is not None else None
+    latest_png = f"{png_base}_latest.png" if png_base is not None else None
+
+    # Primary write, save_figure creates parent directories and handles kaleido
+    save_figure(fig, stamped_html, stamped_png)
+
+    # Stable alias, simple copy, always up to date
+    shutil.copy2(stamped_html, latest_html)
+    if stamped_png is not None and os.path.exists(stamped_png):
+        shutil.copy2(stamped_png, latest_png)
+
+    return stamped_html, latest_html
+
 def _load_predictions(preds_dir, ticker_key, run_id):
     """
     Auto detect all model prediction files for ticker_key and run_id.
-    Return {model_name: np.array} for price-space predictions only.
     """
     pattern = os.path.join(preds_dir, f"{ticker_key}_*_y_pred_price_{run_id}.npy")
-    files = glob.glob(pattern)
     prefix = f"{ticker_key}_"
     suffix = f"_y_pred_price_{run_id}.npy"
 
     preds = {}
-    for f in sorted(files):
+    for f in sorted(glob.glob(pattern)):
         fname = os.path.basename(f)
         model_name = fname[len(prefix): -len(suffix)]
         preds[model_name] = np.load(f)
 
-    # Ensure naive_zero is first for consistent color assignment
     ordered = {}
     if "naive_zero" in preds:
         ordered["naive_zero"] = preds.pop("naive_zero")
@@ -68,12 +85,12 @@ def _load_predictions(preds_dir, ticker_key, run_id):
 
 def _load_raw_series(raw_dir, ticker, price_field):
     """
-    Load full price series and date strings from the raw CSV.
+    Load full price series and ISO date strings from the raw CSV
     """
     csv_path = os.path.join(raw_dir, f"{ticker}.csv")
     df = pd.read_csv(csv_path, parse_dates=["Date"])
     df = df.sort_values("Date").reset_index(drop=True)
-    dates = df["Date"].dt.strftime("%Y-%m-%d").values
+    dates  = df["Date"].dt.strftime("%Y-%m-%d").values
     prices = df[price_field].values.astype(float)
     return prices, dates
 
@@ -84,11 +101,16 @@ def _test_dates(raw_dates, meta):
     start = meta["n_train"] + meta["n_val"] + meta["window_size"] + 1
     return raw_dates[start: start + meta["n_test"]]
 
-def main():
-    cfg = load_config()
-    tickers = cfg["data"]["tickers"]
+METRIC_DISPLAY = {
+    "rmse": "RMSE",
+    "mae": "MAE",
+    "mape": "MAPE",
+    "directional_accuracy": "Directional_Accuracy",
+}
+
+def main(config_path: str = "config/config.yaml"):
+    cfg = load_config(config_path)
     raw_dir = cfg["paths"]["data_raw"]
-    processed_dir = cfg["paths"]["data_processed"]
     preds_dir = cfg["paths"]["outputs_predictions"]
     metrics_dir = cfg["paths"]["outputs_metrics"]
     viz_dir = cfg["paths"].get("outputs_visualizations", "outputs/visualizations")
@@ -102,84 +124,68 @@ def main():
     with open(json_path) as f:
         json_data = json.load(f)
 
-    # Accumulate dicts for cross-ticker figures
+    # Use only the tickers present in the metrics JSON
+    tickers = list(json_data["tickers"].keys())
+
+    # Accumulators for cross-ticker figures
     metrics_for_bar = {m: {} for m in metric_names}
     table_dict = {}
-
-    generated = []
+    generated = []          # _latest paths shown in the final summary
 
     for ticker in tickers:
         ticker_key = ticker.replace("^", "")
         ticker_label = ticker
 
-        # Load ground truth from the run-id-specific file that matches the metrics report
-        preprocess_id = json_data["tickers"][ticker_label]["preprocess_id"]
-        y_true = np.load(os.path.join(processed_dir, ticker_key, f"y_test_price_{preprocess_id}.npy"))
+        y_true = np.load(
+            os.path.join(preds_dir, f"{ticker_key}_y_test_price_{run_id}.npy")
+        )
 
-        # Load metadata for date alignment
-        with open(os.path.join(processed_dir, ticker_key, "metadata.json")) as f:
-            meta = json.load(f)
+        meta = json_data["tickers"][ticker_label]["meta"]
 
-        # Load raw series filtered to the common date range used in preprocessing
         raw_prices, raw_dates = _load_raw_series(raw_dir, ticker, price_field)
-        common_start = meta["common_start"]
-        common_end = meta["common_end"]
-        mask = (raw_dates >= common_start) & (raw_dates <= common_end)
+        mask = (raw_dates >= meta["common_start"]) & (raw_dates <= meta["common_end"])
         raw_prices = raw_prices[mask]
         raw_dates = raw_dates[mask]
-
         t_dates = _test_dates(raw_dates, meta)
 
-        # Load all model predictions for this ticker and run
         predictions = _load_predictions(preds_dir, ticker_key, run_id)
-
         out_ticker = os.path.join(viz_dir, ticker_key)
 
-        # Predictions figure
         fig = plot_predictions(y_true, predictions, ticker_label, dates=t_dates)
-        html_p = os.path.join(out_ticker, "predictions.html")
-        png_p = os.path.join(out_ticker, "predictions.png")
-        save_figure(fig, html_p, png_p)
-        generated.append(html_p)
+        _, lh = _save_versioned(fig, 
+                                os.path.join(out_ticker, "predictions"), run_id,
+                                png_base=os.path.join(out_ticker, "predictions"))
+        generated.append(lh)
 
-        # Residuals figure
         fig = plot_residuals(y_true, predictions, ticker_label, dates=t_dates)
-        html_r = os.path.join(out_ticker, "residuals.html")
-        png_r = os.path.join(out_ticker, "residuals.png")
-        save_figure(fig, html_r, png_r)
-        generated.append(html_r)
+        _, lh = _save_versioned(fig,
+                                os.path.join(out_ticker, "residuals"), run_id,
+                                png_base=os.path.join(out_ticker, "residuals"))
+        generated.append(lh)
 
-        # Train/Val/Test split figure
         train_end = meta["n_train"] + meta["window_size"]
         val_end = meta["n_train"] + meta["n_val"] + meta["window_size"]
         fig = plot_train_val_test_split(
             raw_prices, train_end, val_end, ticker_label, dates=raw_dates
         )
-        html_s = os.path.join(out_ticker, "split.html")
-        png_s = os.path.join(out_ticker, "split.png")
-        save_figure(fig, html_s, png_s)
-        generated.append(html_s)
+        _, lh = _save_versioned(fig,
+                                os.path.join(out_ticker, "split"), run_id,
+                                png_base=os.path.join(out_ticker, "split"))
+        generated.append(lh)
 
-        # Build accumulator dicts from JSON (strip non-metric keys)
         ticker_models = json_data["tickers"][ticker_label]["models"]
         table_dict[ticker_label] = {}
         for model_name, model_data in ticker_models.items():
             metric_vals = {k: model_data[k] for k in metric_names if k in model_data}
             table_dict[ticker_label][model_name] = metric_vals
             for m in metric_names:
-                metrics_for_bar[m].setdefault(ticker_label, {})[model_name] = model_data[m]
-        
+                if m in model_data:
+                    metrics_for_bar[m].setdefault(ticker_label, {})[model_name] = model_data[m]
+
         print(f"Done {ticker}")
 
-    # Per-metric grouped bar charts
-    metric_display = {
-        "rmse": "RMSE", 
-        "mae": "MAE", 
-        "mape": "MAPE",
-        "directional_accuracy": "Directional_Accuracy",
-        }
     for m in metric_names:
-        label = metric_display.get(m, m)
+        label = METRIC_DISPLAY.get(m, m)
         bar_data = metrics_for_bar[m]
         if m in DIFF_SPACE_METRICS:
             bar_data = {
@@ -187,67 +193,72 @@ def main():
                 for t, models in bar_data.items()
             }
         fig = plot_metrics_comparison(bar_data, label)
-        html_m = os.path.join(viz_dir, f"metrics_{label}.html")
-        png_m = os.path.join(viz_dir, f"metrics_{label}.png")
-        save_figure(fig, html_m, png_m)
-        generated.append(html_m)
-    
-    # Summary table
-    fig = build_metrics_table(table_dict)
-    html_t = os.path.join(viz_dir, "metrics_table.html")
-    save_figure(fig, html_t)
-    generated.append(html_t)
+        base = os.path.join(viz_dir, f"metrics_{label}")
+        _, lh = _save_versioned(fig, base, run_id, png_base=base)
+        generated.append(lh)
 
-    timing_csv =  os.path.join(metrics_dir, "timing_latest.csv")
-    if os.path.exists(timing_csv):
-        timing_df = pd.read_csv(timing_csv)
+    fig = build_metrics_table(table_dict)
+    base = os.path.join(viz_dir, "metrics_table")
+    _, lh = _save_versioned(fig, base, run_id)   # no PNG — table widget doesn't export well
+    generated.append(lh)
+
+    timing_run_file = os.path.join(metrics_dir, f"timing_{run_id}.csv")
+    timing_latest_file = os.path.join(metrics_dir, "timing_latest.csv")
+    if not os.path.exists(timing_run_file) and os.path.exists(timing_latest_file):
+        print(f"timing_{run_id}.csv not found — using timing_latest.csv as fallback.")
+        timing_run_file = timing_latest_file
+    if os.path.exists(timing_run_file):
+        timing_df = pd.read_csv(timing_run_file)
+        t_run_id = (
+            str(timing_df["run_id"].iloc[0])
+            if "run_id" in timing_df.columns and len(timing_df) > 0
+            else run_id
+        )
         fig = plot_timing_results(timing_df)
-        html_timing = os.path.join(viz_dir, "timing_benchmark.html")
-        png_timing = os.path.join(viz_dir, "timing_benchmark.png")
-        save_figure(fig, html_timing, png_timing)
-        generated.append(html_timing)
+        base = os.path.join(viz_dir, "timing_benchmark")
+        _, lh = _save_versioned(fig, base, t_run_id, png_base=base)
+        generated.append(lh)
     else:
-        print("timing_latest.csv not found - skipping timing chart.")
-    
-    multiseed_json_path = _latest_multiseed_json(metrics_dir)
-    if multiseed_json_path is not None:
+        print(f"timing_{run_id}.csv not found — skipping timing chart.")
+   
+    multiseed_json_path = os.path.join(metrics_dir, f"multiseed_{run_id}.json")
+    if not os.path.exists(multiseed_json_path):
+        candidates = sorted(glob.glob(os.path.join(metrics_dir, "multiseed_*.json")))
+        if candidates:
+            multiseed_json_path = candidates[-1]
+            print(f"multiseed_{run_id}.json not found — using {os.path.basename(multiseed_json_path)} as fallback.")
+    if os.path.exists(multiseed_json_path):
         with open(multiseed_json_path) as f:
             ms_data = json.load(f)
+
+        ms_run_id = ms_data.get("run_id") or run_id
         print(f"Using multiseed file: {multiseed_json_path}")
         ms_dir = os.path.join(viz_dir, "multiseed")
-        metric_display = {
-            "rmse": "RMSE",
-            "mae": "MAE",
-            "mape": "MAPE",
-            "directional_accuracy": "Directional_Accuracy",
-        }
+
         for m in metric_names:
-            label = metric_display.get(m, m)
+            label = METRIC_DISPLAY.get(m, m)
             fig = plot_multiseed_metrics_comparison(
                 ms_data, m, include_naive=(m not in DIFF_SPACE_METRICS)
             )
-            html_ms = os.path.join(ms_dir, f"multiseed_metrics_{label}.html")
-            png_ms = os.path.join(ms_dir, f"multiseed_metrics_{label}.png")
-            save_figure(fig, html_ms, png_ms)
-            generated.append(html_ms)
-        
+            base = os.path.join(ms_dir, f"multiseed_metrics_{label}")
+            _, lh = _save_versioned(fig, base, ms_run_id, png_base=base)
+            generated.append(lh)
+
         fig = plot_rmse_ratio(ms_data)
-        html_ratio = os.path.join(ms_dir, "multiseed_rmse_ratio.html")
-        png_ratio = os.path.join(ms_dir, "multiseed_rmse_ratio.png")
-        save_figure(fig, html_ratio, png_ratio)
-        generated.append(html_ratio)
+        base = os.path.join(ms_dir, "multiseed_rmse_ratio")
+        _, lh = _save_versioned(fig, base, ms_run_id, png_base=base)
+        generated.append(lh)
 
         fig = plot_seed_strip(ms_data)
-        html_strip = os.path.join(ms_dir, "multiseed_seed_strip.html")
-        png_strip = os.path.join(ms_dir, "multiseed_seed_strip.png")
-        save_figure(fig, html_strip, png_strip)
-        generated.append(html_strip)
+        base = os.path.join(ms_dir, "multiseed_seed_strip")
+        _, lh = _save_versioned(fig, base, ms_run_id, png_base=base)
+        generated.append(lh)
     else:
-        print("No multiseed_*.json found - skipping multiseed charts.")
-    
-    print("\nGenerated files:")
+        print(f"multiseed_{run_id}.json not found — skipping multiseed charts.")
+
+    print("\nGenerated _latest files (Dashboard aliases):")
     for p in generated:
         print(f"    {p}")
-    
+
 if __name__ == "__main__":
     main()

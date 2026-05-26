@@ -24,3 +24,11 @@ models/*
 !data/processed/.gitkeep
 !outputs/.gitkeep
 !models/.gitkeep
+
+config/config_*.yaml
+web/frontend/node_modules/
+web/frontend/dist/
+web/frontend-dist/
+web/frontend/.vite/
+*.swp
+.env

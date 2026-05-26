@@ -84,11 +84,11 @@ def _time_predict(model, X_test: np.ndarray, repeats: int) -> np.ndarray:
         times.append((t1 - t0) / n * 1_000)
     return np.array(times)
 
-def main():
+def main(config_path: str = "config/config.yaml"):
     # Unique identifier
     run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
 
-    cfg = load_config()
+    cfg = load_config(config_path)
     seed = cfg["project"]["seed"]
     device = cfg["project"]["device"]
     processed_dir = cfg["paths"]["data_processed"]

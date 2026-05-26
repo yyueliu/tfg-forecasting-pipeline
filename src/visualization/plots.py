@@ -63,16 +63,16 @@ def plot_metrics_comparison(metrics_dict, metric_name):
 
     fig.update_layout(
         barmode="group",
-        title=f"{metric_name} by Ticker and Model",
         xaxis_title="Ticker",
         yaxis_title=metric_name,
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        margin=dict(t=20, b=80),
+        legend=dict(orientation="h", x=0, y=-0.2, yanchor="top"),
     )
     return fig
 
 def plot_multiseed_metrics_comparison(ms_data, metric_name, include_naive=True):
     """
-    Grouped bar chart of mean ± 1 std per model per ticker for one metric
+    Grouped bar chart of mean ± 1 std per model per ticker for one metric.
     Naive is included as a deterministic reference bar (std = 0)
     """
     _DISPLAY = {
@@ -343,7 +343,7 @@ def build_metrics_table(metrics_dict):
             break
 
     def _fmt(key, val):
-        if val != val: # NaN
+        if val is None or val != val:  
             return "N/A"
         return f"{val:.1f}" if key == "directional_accuracy" else f"{val:.4f}"
 
@@ -359,8 +359,10 @@ def build_metrics_table(metrics_dict):
     header_vals = ["Ticker", "Model"] + [_DISPLAY.get(k, k) for k in metric_keys]
     n_cols = len(header_vals)
     row_colors = ["#f2f2f2" if i % 2 == 0 else "white" for i in range(len(rows))]
+    col_widths = [2, 3] + [2] * len(metric_keys)
 
     fig = go.Figure(data=[go.Table(
+        columnwidth=col_widths,
         header=dict(
             values=header_vals,
             fill_color="#2c3e50",
@@ -370,8 +372,7 @@ def build_metrics_table(metrics_dict):
         cells=dict(
             values=[
                 [r["Ticker"] for r in rows],
-                [r["Model"] for r in rows],
-                
+                [r["Model"].replace("_", " ") for r in rows],
             ] + [
                 [_fmt(k, r[k]) for r in rows]
                 for k in metric_keys

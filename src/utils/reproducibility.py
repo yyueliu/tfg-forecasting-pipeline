@@ -1,15 +1,10 @@
 import random
-import numpy as np
 
 def set_global_seed(seed: int) -> None:
     """
-    Set seeds for reproducibility (random, NumPy, PyTorch, cuDNN).
-    
-    XGBoost determinism is not handled here. It is achieved by passing random_state=seed
-    and n_jobs = 1 directly to XGBRegressor at construction time in src/models/xgboost.py
+    Set seeds for reproducibility (random, PyTorch, cuDNN, MPS).
     """
     random.seed(seed)
-    np.random.seed(seed)
     try:
         import torch
         torch.manual_seed(seed)

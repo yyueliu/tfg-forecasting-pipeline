@@ -61,9 +61,12 @@ def _aggregate(per_seed: dict, metric_names: list, naive_rmse: float) -> dict:
     summary["ratio_rmse_naive_std"] = float(np.std(ratio_vals, ddof=1))
     return summary
 
-def main():
+def main(config_path: str = "config/config.yaml"):
+    """
+    Train XGBoost, LSTM, and GRU across multiple random seeds and report aggregated metrics
+    """
     run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
-    cfg = load_config()
+    cfg = load_config(config_path)
 
     assert cfg["target"]["type"] == "diff", (
         f"target.type='{cfg['target']['type']}' is not supported. Only 'diff' is supported."
@@ -87,8 +90,6 @@ def main():
     device = cfg["project"]["device"]
     
     os.makedirs(out_metrics, exist_ok=True)
-
-    # Factories for the three seeded models (seed passed at call time)
     seeded_model_factories = {
         "xgboost": partial(XGBoost, **xgb_hparams),
         "lstm": partial(LSTMModel, device=device, **lstm_hparams),
@@ -112,10 +113,12 @@ def main():
         naive_model = NaiveDriftZero()
         naive_model.fit(X_train, y_train, X_val, y_val)
         naive_metrics = eval_all(
-            y_test, y_test_price, 
-            naive_model.predict(X_test), 
+            y_test, y_test_price,
+            naive_model.predict(X_test),
             P_anchor_test, metric_names
         )
+        
+        naive_metrics["directional_accuracy"] = None
 
         ticker_result = {"ticker": ticker, "naive": naive_metrics}
         row = {"ticker": ticker}

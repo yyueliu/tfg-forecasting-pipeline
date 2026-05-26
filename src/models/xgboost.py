@@ -25,6 +25,7 @@ class XGBoost(BaseModel):
         )
 
     def fit(self, X, y, X_val=None, y_val=None):
+        # Determinism via random_state=seed and n_jobs=1 set at construction
         X = np.asarray(X)
         y = np.asarray(y)
 

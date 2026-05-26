@@ -45,11 +45,14 @@ def evaluate(y_true, y_pred, metric_names: list) -> dict:
         for name in metric_names
     } 
 
-def main():
+def main(config_path: str = "config/config.yaml", models=None):
+    """
+    Train all models on preprocessed data and write evaluation results.
+    """
     # Unique identifier for this execution
     run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
 
-    cfg = load_config()
+    cfg = load_config(config_path)
     assert cfg["target"]["type"] == "diff", (
         f"target.type='{cfg['target']['type']}' is not supported. Only 'diff' is supported."
     )
@@ -88,6 +91,32 @@ def main():
     all_results = {
         "run_id": run_id,
         "created_at": datetime.now().isoformat(timespec="seconds"),
+        # Traceability fields, surfaced in the History view for web-triggered runs.
+        "start": cfg["data"]["start"],
+        "end": cfg["data"]["end"],
+        "seed": seed,
+        "window_size": cfg["features"]["window_size"],
+        "split_ratios": {
+            "train": cfg["split"]["train_ratio"],
+            "val": cfg["split"]["val_ratio"],
+            "test": cfg["split"]["test_ratio"],
+        },
+        "config": {
+            "seed": seed,
+            "window_size": cfg["features"]["window_size"],
+            "train_ratio": cfg["split"]["train_ratio"],
+            "val_ratio": cfg["split"]["val_ratio"],
+            "test_ratio": cfg["split"]["test_ratio"],
+            "tickers": tickers,
+            "start": cfg["data"].get("start"),
+            "end": cfg["data"].get("end"),
+            "price_field": cfg["data"]["price_field"],
+            "horizon": cfg["features"]["horizon"],
+            "models_included": (
+                list(models) if models is not None
+                else list(model_classes.keys())
+            ),
+        },
         "tickers": {},
     }
 
@@ -95,7 +124,7 @@ def main():
     rows = []
 
     for ticker in tickers:
-        # Load train and test data for the current ticker
+        # Load train, val, and test data for the current ticker
         (X_train, y_train), (X_val, y_val), (X_test, y_test), P_anchor_test, y_test_price, meta, scaler_path = load_processed(processed_dir, ticker)
         
         ticker_key = ticker.replace("^", "")
@@ -109,13 +138,23 @@ def main():
             "ticker": ticker,
             "preprocess_id": meta.get("preprocess_id"),
             "scaler_path": scaler_path,
+            "meta": {
+                "n_train": int(meta["n_train"]),
+                "n_val": int(meta["n_val"]),
+                "n_test": int(meta["n_test"]),
+                "window_size": int(meta["window_size"]),
+                "common_start": meta["common_start"],
+                "common_end": meta["common_end"],
+            },
             "models": {},
         }
 
         for name, model_class in model_classes.items():
+            if models is not None and name not in models:
+                continue
             model = model_class()
-            
-            # Train the model and generate predictions on the test set
+
+            # Reset the global RNG state before every model fit
             set_global_seed(seed)
             model.fit(X_train, y_train, X_val, y_val)
 
@@ -129,7 +168,7 @@ def main():
             pred_diff_path = os.path.join(out_preds, f"{ticker_key}_{name}_y_pred_diff_{run_id}.npy")
             np.save(pred_diff_path, y_pred_diff)
 
-            # Reconstruct price and evaluate in price space
+            # Reconstructs the absolute predicted price for the next day
             y_pred_price = P_anchor_test + y_pred_diff
             pred_price_path = os.path.join(out_preds, f"{ticker_key}_{name}_y_pred_price_{run_id}.npy")
             np.save(pred_price_path, y_pred_price)
@@ -139,7 +178,35 @@ def main():
             metrics_dict = evaluate(y_test_price, y_pred_price, price_metric_names)
             if diff_metric_names:
                 metrics_dict.update(evaluate(y_test, y_pred_diff, diff_metric_names))
+            if name == "naive_zero":
+                for m in DIFF_SPACE_METRICS:
+                    if m in metrics_dict:
+                        metrics_dict[m] = None
             metrics_dict["y_pred_diff_path"] = pred_diff_path
+
+            if name == "naive_zero":
+                hparams = {}
+            elif name == "linear_regression":
+                hparams = {}
+            elif name == "xgboost":
+                hparams = {
+                    "n_estimators": int(model.model.n_estimators),
+                    "max_depth": int(model.model.max_depth),
+                    "learning_rate": float(model.model.learning_rate),
+                    "early_stopping_rounds": model._early_stopping_rounds,
+                }
+            elif name in ("lstm", "gru"):
+                hparams = {
+                    "hidden_size": model.hidden_size,
+                    "num_layers": model.num_layers,
+                    "learning_rate": model.learning_rate,
+                    "epochs": model.epochs,
+                    "early_stopping_patience": model.early_stopping_patience,
+                    "batch_size": model.batch_size,
+                }
+            else:
+                hparams = {}
+            metrics_dict["hparams"] = hparams
 
             ticker_result["models"][name] = metrics_dict
 
@@ -150,6 +217,12 @@ def main():
         
         all_results["tickers"][ticker] = ticker_result
         print(f"Done {ticker}")
+
+    # Hoist preprocess_id to the JSON root for direct traceability
+    first_ticker = list(all_results["tickers"].keys())[0]
+    all_results["preprocess_id"] = (
+        all_results["tickers"][first_ticker].get("preprocess_id")
+    )
 
     # Save detailed results in JSON format
     json_path = os.path.join(out_metrics, f"models_{run_id}.json")
