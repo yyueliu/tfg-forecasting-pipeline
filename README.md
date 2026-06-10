@@ -232,12 +232,15 @@ The frontend is a React SPA with three pages:
 ### Building for production and serving via Flask
 
 ```bash
-# Step 1 — build the React app (run once, or after any frontend change)
+# Step 1 — install the Flask backend dependencies (first time only)
+pip install -r web/backend/requirements_web.txt
+
+# Step 2 — build the React app (run once, or after any frontend change)
 cd web/frontend
 npm install      # first time only
 npm run build
 
-# Step 2 — start Flask (from the repository root)
+# Step 3 — start Flask (from the repository root)
 cd ../..         # back to repository root
 source .venv/bin/activate
 python web/backend/app.py
