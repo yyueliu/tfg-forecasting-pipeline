@@ -74,6 +74,11 @@ def _time_predict(model, X_test: np.ndarray, repeats: int) -> np.ndarray:
     Return an array of repeats per instance predict() durations in milliseconds
     """
     n = len(X_test)
+
+    # Warm-up call (excluded from timing) to absorb one-time costs
+    with _silence_stdout():
+        model.predict(X_test)
+
     times = []
     for _ in range(repeats):
         with _silence_stdout():
