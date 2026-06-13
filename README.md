@@ -258,11 +258,15 @@ All endpoints are prefixed with `/api/`.
 | Method | Path | Description |
 |---|---|---|
 | `GET` | `/api/results/latest` | Metadata + Plotly figure JSON for the most recent run |
+| `GET` | `/api/results/<run_id>` | Metadata + Plotly figure JSON for a specific historical run |
+| `GET` | `/api/metrics-table/latest` | Flat HTML metrics table for the most recent run |
+| `GET` | `/api/metrics-table/<run_id>` | Flat HTML metrics table for a specific historical run |
 | `GET` | `/api/viz/<path>` | Serve a pre-rendered `.html` visualization file |
 | `GET` | `/api/runs` | List of all past runs, newest first |
 | `POST` | `/api/run` | Start a background pipeline run |
 | `POST` | `/api/cancel` | Cancel the currently running or queued job |
 | `GET` | `/api/status/<job_id>` | Status, step, and log output for a running or completed job |
+| `GET` | `/api/status/active` | Status of the most recently created job, regardless of its `job_id` |
 | `GET` | `/api/config/defaults` | Current config values used to pre-fill the Run Pipeline form |
 | `DELETE` | `/api/runs/<run_id>` | Delete a run and all its associated output files |
 | `DELETE` | `/api/runs` | Bulk-delete runs; body: `{"run_ids": ["id1", "id2"]}` |
